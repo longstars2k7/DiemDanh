@@ -18,6 +18,7 @@
     manualSearch: "",
     scanStatusMode: "present", // present | late
     scannerActive: false,
+    cameraFacing: "environment", // environment | user
     cameraZoom: 1,
     cameraZoomMin: 1,
     cameraZoomMax: 4,
@@ -206,7 +207,9 @@
   async function syncFromFirebase(silent = true) {
     if (!silent) setSyncStatus("syncing", "Đang đồng bộ...");
     try {
+      const prevSig = JSON.stringify(state.db);
       const data = await DB.loadAll();
+      const nextSig = JSON.stringify(data);
       state.db = data;
       // Validate active staff session if still active
       if (state.auth && state.auth.role === "staff") {
@@ -219,7 +222,9 @@
         }
       }
       setSyncStatus("online", "Đã đồng bộ");
-      render();
+      if (!silent || prevSig !== nextSig) {
+        render();
+      }
     } catch (err) {
       const cached = DB.readCache();
       if (cached) state.db = cached;
@@ -1517,6 +1522,11 @@
                 <button class="btn btn-primary" id="btnToggleCamera" type="button" ${activeSession.status !== "open" ? "disabled" : ""}>
                   ${state.scannerActive ? "Tắt Camera" : "Bật Camera quét QR"}
                 </button>
+                ${state.scannerActive ? `
+                  <button class="btn btn-outline btn-sm" id="btnSwitchCamera" type="button">
+                    ⇄ Đổi camera (${state.cameraFacing === "environment" ? "Sau → Trước" : "Trước → Sau"})
+                  </button>
+                ` : ""}
                 <label class="btn btn-outline btn-sm" style="cursor:${activeSession.status === "open" ? "pointer" : "not-allowed"};">
                   Quét từ file ảnh QR
                   <input id="qrImageFileInput" type="file" accept="image/*" hidden ${activeSession.status !== "open" ? "disabled" : ""} />
@@ -1708,6 +1718,15 @@
       };
     }
 
+    const btnSwitchCam = document.getElementById("btnSwitchCamera");
+    if (btnSwitchCam) {
+      btnSwitchCam.onclick = async () => {
+        state.cameraFacing = state.cameraFacing === "environment" ? "user" : "environment";
+        stopQrScanner();
+        setTimeout(() => startQrScanner(cls, activeSession), 200);
+      };
+    }
+
     const btnZoomOut = document.getElementById("btnZoomOut");
     const btnZoomIn = document.getElementById("btnZoomIn");
     const zoomSlider = document.getElementById("cameraZoomSlider");
@@ -1796,29 +1815,35 @@
     state.cameraHardwareZoom = false;
     render();
     try {
-      html5QrInstance = new window.Html5Qrcode("qrReaderBox");
-      let cameraSource = { facingMode: "environment" };
+      html5QrInstance = new window.Html5Qrcode("qrReaderBox", {
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+      });
+      let cameraSource = { facingMode: state.cameraFacing };
       try {
         const cams = await window.Html5Qrcode.getCameras();
         if (cams && cams.length) {
-          const backCams = cams.filter(c => /back|rear|environment|sau/i.test(c.label));
-          const mainBack = backCams.find(c => !/wide|ultra|macro|tele|depth|0\.5/i.test(c.label)) || backCams[0];
-          if (mainBack) {
-            cameraSource = mainBack.id;
-          } else if (cams.length > 1) {
-            cameraSource = cams[cams.length - 1].id;
+          if (state.cameraFacing === "environment") {
+            const backCams = cams.filter(c => /back|rear|environment|sau/i.test(c.label));
+            const main1x = backCams.find(c => !/wide|ultra|macro|tele|depth|0\.5|2x|3x|5x|dual|triple/i.test(c.label));
+            const cam0 = backCams.find(c => /camera2 0|back camera$/i.test(c.label));
+            const picked = cam0 || main1x || backCams[0];
+            if (picked) {
+              cameraSource = picked.id;
+            }
+          } else {
+            const frontCam = cams.find(c => /front|user|selfie|trước/i.test(c.label));
+            if (frontCam) cameraSource = frontCam.id;
           }
         }
       } catch {
-        // fallback to facingMode: environment
+        // fallback to facingMode
       }
       await html5QrInstance.start(
         cameraSource,
         {
           fps: 12,
-          qrbox: { width: 230, height: 230 },
           videoConstraints: {
-            facingMode: "environment",
+            facingMode: state.cameraFacing,
             width: { ideal: 1920 },
             height: { ideal: 1080 }
           }
@@ -2084,6 +2109,7 @@
                   <th rowspan="2" style="text-align:center;">CÓ MẶT</th>
                   <th rowspan="2" style="text-align:center;">ĐI MUỘN</th>
                   <th colspan="2" style="text-align:center;border-bottom:1px solid var(--outline);">VẮNG</th>
+                  <th rowspan="2" style="text-align:center;">TỔNG SỐ BUỔI</th>
                   <th rowspan="2">GHI CHÚ</th>
                 </tr>
                 <tr>
@@ -2130,6 +2156,7 @@
                       <td style="text-align:center;font-weight:700;color:var(--gold);">${lateCount}</td>
                       <td style="text-align:center;font-weight:700;color:${excusedCount ? "var(--gold)" : "var(--on-surface-muted)"};">${excusedCount}</td>
                       <td style="text-align:center;font-weight:700;color:${unexcusedCount ? "var(--wrong)" : "var(--on-surface-muted)"};">${unexcusedCount}</td>
+                      <td style="text-align:center;font-weight:800;color:var(--primary);">${presentCount}</td>
                       <td>
                         ${isLoggedIn() ? `
                           <div style="display:flex;align-items:center;gap:6px;">
@@ -2142,7 +2169,7 @@
                   `;
                 }).join("") : `
                   <tr>
-                    <td colspan="${8 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${9 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có dữ liệu học sinh cho lớp này.
                     </td>
                   </tr>
@@ -2235,6 +2262,7 @@
       "Đi muộn",
       "Vắng (Phép)",
       "Vắng (Không phép)",
+      "Tổng số buổi",
       "Ghi chú"
     ];
     const rows = students.map((stu, idx) => {
@@ -2262,7 +2290,7 @@
         }
         return "Chưa chốt";
       });
-      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, excusedCount, unexcusedCount, stu.note || ""];
+      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, excusedCount, unexcusedCount, presentCount, stu.note || ""];
     });
     const ws = window.XLSX.utils.aoa_to_sheet([header, ...rows]);
     const wb = window.XLSX.utils.book_new();
@@ -2549,6 +2577,9 @@
     const main = document.getElementById("mainContent");
     if (!main) return;
 
+    const prevWinY = window.scrollY;
+    const prevTableScrolls = Array.from(main.querySelectorAll(".table-wrap")).map(el => el.scrollLeft);
+
     if (state.view === "classes" && isLoggedIn()) {
       main.innerHTML = renderClassesView();
       bindClassesView();
@@ -2565,6 +2596,12 @@
       main.innerHTML = renderReportsView();
       bindReportsView();
     }
+
+    const newTables = main.querySelectorAll(".table-wrap");
+    prevTableScrolls.forEach((left, idx) => {
+      if (newTables[idx] && left > 0) newTables[idx].scrollLeft = left;
+    });
+    if (prevWinY > 0) window.scrollTo(0, prevWinY);
   }
 
   function init() {

@@ -67,6 +67,8 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--on-bg);
   font-family: var(--font-body);
@@ -214,6 +216,7 @@ body.rail-collapsed .rail-hover-zone {
 .main-viewport {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -389,6 +392,8 @@ body[data-theme="dark"] .topbar {
   padding: 20px;
   box-shadow: var(--shadow-sm);
   margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .selector-label {
@@ -741,9 +746,16 @@ table.data-table tbody tr:hover {
    ========================================================= */
 .session-split {
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: 380px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
+}
+
+.session-split > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .scanner-panel {
@@ -772,8 +784,9 @@ table.data-table tbody tr:hover {
 
 .qr-reader-frame {
   width: 100%;
+  max-width: 100%;
   min-height: 240px;
-  border-radius: 14px;
+  border-radius: 16px;
   border: 2px dashed var(--outline);
   background: var(--surface-subtle);
   overflow: hidden;
@@ -782,6 +795,14 @@ table.data-table tbody tr:hover {
   justify-content: center;
   margin: 14px 0;
   position: relative;
+}
+
+#qrReaderBox video {
+  width: 100% !important;
+  height: auto !important;
+  max-height: 340px;
+  object-fit: cover;
+  border-radius: 14px;
 }
 
 .qr-reader-placeholder {
@@ -1025,7 +1046,7 @@ table.data-table tbody tr:hover {
 
 @media (max-width: 960px) {
   .session-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
