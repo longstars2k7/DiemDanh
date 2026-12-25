@@ -16,6 +16,7 @@
     studentSearch: "",
     reportSearch: "",
     manualSearch: "",
+    selectedStudents: {},
     scanStatusMode: "present", // present | late
     scannerActive: false,
     cameraFacing: "environment", // environment | user
@@ -178,6 +179,10 @@
 
   function isLoggedIn() {
     return Boolean(state.auth);
+  }
+
+  function normalizeName(name) {
+    return String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
   }
 
   function generateStudentCode(classId, fullName = "", extraUsedCodes = null) {
@@ -820,13 +825,24 @@
             <div class="search-box">
               <input class="input-control" id="studentSearchInput" type="search" value="${esc(state.studentSearch)}" placeholder="Tìm theo mã học sinh, họ tên hoặc mã QR..." />
             </div>
-            <span style="font-size:13px;color:var(--on-surface-muted);">${filtered.length}/${allStudents.length} học sinh</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${(() => {
+                const selectedIds = Object.keys(state.selectedStudents).filter(id => state.selectedStudents[id] && state.db.students[cls.id]?.[id]);
+                if (!isLoggedIn() || !selectedIds.length) return "";
+                return `
+                  <button class="btn btn-danger-outline btn-sm" id="btnDeleteSelectedStudents" type="button">Xóa đã chọn (${selectedIds.length})</button>
+                  <button class="btn btn-outline btn-sm" id="btnClearSelectedStudents" type="button">Bỏ chọn</button>
+                `;
+              })()}
+              <span style="font-size:13px;color:var(--on-surface-muted);">${filtered.length}/${allStudents.length} học sinh</span>
+            </div>
           </div>
 
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
+                  ${isLoggedIn() ? `<th style="width:40px;text-align:center;"><input id="chkAllStudents" type="checkbox" ${filtered.length && filtered.every(s => state.selectedStudents[s.id]) ? "checked" : ""} title="Chọn tất cả" /></th>` : ""}
                   <th>STT</th>
                   <th>MÃ HỌC SINH</th>
                   <th>HỌ VÀ TÊN</th>
@@ -839,6 +855,7 @@
               <tbody>
                 ${filtered.length ? filtered.map((s, idx) => `
                   <tr>
+                    ${isLoggedIn() ? `<td style="text-align:center;"><input class="chk-student" data-sid="${esc(s.id)}" type="checkbox" ${state.selectedStudents[s.id] ? "checked" : ""} /></td>` : ""}
                     <td>${idx + 1}</td>
                     <td class="mono"><strong>${esc(s.studentCode)}</strong></td>
                     <td><strong>${esc(s.fullName)}</strong></td>
@@ -861,7 +878,7 @@
                   </tr>
                 `).join("") : `
                   <tr>
-                    <td colspan="${isLoggedIn() ? 7 : 6}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${isLoggedIn() ? 8 : 6}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có học sinh nào phù hợp.
                     </td>
                   </tr>
@@ -895,6 +912,72 @@
 
     const btnAdd = document.getElementById("btnAddStudent");
     if (btnAdd) btnAdd.onclick = () => openStudentModal(cls.id);
+
+    const chkAll = document.getElementById("chkAllStudents");
+    if (chkAll) {
+      chkAll.onchange = () => {
+        const q = state.studentSearch.trim().toLowerCase();
+        const list = getStudentsForClass(cls.id);
+        const filteredList = q
+          ? list.filter(s =>
+              String(s.studentCode).toLowerCase().includes(q) ||
+              String(s.fullName).toLowerCase().includes(q) ||
+              String(s.qrToken).toLowerCase().includes(q)
+            )
+          : list;
+        filteredList.forEach(s => {
+          if (chkAll.checked) {
+            state.selectedStudents[s.id] = true;
+          } else {
+            delete state.selectedStudents[s.id];
+          }
+        });
+        render();
+      };
+    }
+
+    document.querySelectorAll(".chk-student").forEach(chk => {
+      chk.onchange = () => {
+        if (chk.checked) {
+          state.selectedStudents[chk.dataset.sid] = true;
+        } else {
+          delete state.selectedStudents[chk.dataset.sid];
+        }
+        render();
+      };
+    });
+
+    const btnClearSel = document.getElementById("btnClearSelectedStudents");
+    if (btnClearSel) {
+      btnClearSel.onclick = () => {
+        state.selectedStudents = {};
+        render();
+      };
+    }
+
+    const btnDelSel = document.getElementById("btnDeleteSelectedStudents");
+    if (btnDelSel) {
+      btnDelSel.onclick = async () => {
+        const ids = Object.keys(state.selectedStudents).filter(id => state.selectedStudents[id] && state.db.students[cls.id]?.[id]);
+        if (!ids.length) return;
+        if (!confirm(`Xóa ${ids.length} học sinh đã chọn khỏi lớp "${cls.name}"?`)) return;
+        try {
+          setSyncStatus("syncing", "Đang xóa học sinh...");
+          await Promise.all(ids.map(id => DB.deleteStudent(cls.id, id)));
+          ids.forEach(id => {
+            delete state.db.students[cls.id][id];
+            delete state.selectedStudents[id];
+          });
+          DB.writeCache(state.db);
+          setSyncStatus("online", "Đã đồng bộ");
+          showToast(`Đã xóa ${ids.length} học sinh đã chọn.`, "success");
+          render();
+        } catch (err) {
+          setSyncStatus("offline", "Lỗi đồng bộ");
+          showToast("Lỗi xóa hàng loạt: " + err.message, "error");
+        }
+      };
+    }
 
     const btnDropToggle = document.getElementById("btnImportExportToggle");
     const dropMenu = document.getElementById("importExportMenu");
@@ -1022,6 +1105,7 @@
         <h3 class="modal-title">${existing ? "Sửa thông tin học sinh" : "Thêm học sinh mới"}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
+      <div id="stuFormErr" class="form-error" style="display:none;"></div>
       <form id="studentForm">
         <div class="form-grid-2">
           <div class="form-group">
@@ -1051,11 +1135,32 @@
     document.getElementById("btnCancelModal").onclick = closeModal;
     document.getElementById("studentForm").onsubmit = async (e) => {
       e.preventDefault();
+      const errEl = document.getElementById("stuFormErr");
       const id = existing ? existing.id : uid("stu");
       const fullName = document.getElementById("stuName").value.trim();
+      const classStudents = getStudentsForClass(classId);
+
+      const dupName = classStudents.find(
+        s => s.id !== id && normalizeName(s.fullName) === normalizeName(fullName)
+      );
+      if (dupName) {
+        errEl.textContent = `Học sinh "${fullName}" đã tồn tại trong lớp (chỉ giữ 1).`;
+        errEl.style.display = "block";
+        return;
+      }
+
       let studentCode = document.getElementById("stuCode").value.trim();
       if (!studentCode) {
         studentCode = generateStudentCode(classId, fullName);
+      } else {
+        const dupCode = classStudents.find(
+          s => s.id !== id && String(s.studentCode || "").trim().toUpperCase() === studentCode.toUpperCase()
+        );
+        if (dupCode) {
+          errEl.textContent = `Mã học sinh "${studentCode}" đã được dùng cho "${dupCode.fullName}". Vui lòng chọn mã khác hoặc để trống để tự động tạo.`;
+          errEl.style.display = "block";
+          return;
+        }
       }
       const payload = {
         id,
@@ -1103,40 +1208,23 @@
       const raw = document.getElementById("csvTextarea").value.trim();
       if (!raw) return;
       const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      const map = {};
-      const usedCodes = new Set();
-      let count = 0;
+      const incoming = [];
       lines.forEach(line => {
         const parts = line.split(/[,\t;]/).map(p => p.trim());
         const fullName = parts[0] || "";
         if (!fullName) return;
-        const studentCode = generateStudentCode(classId, fullName, usedCodes);
-        const id = uid("stu");
-        map[id] = {
-          id,
-          studentCode,
+        incoming.push({
           fullName,
           studentClass: parts[1] || "",
-          phone: parts[2] || "",
-          qrToken: generateQrToken(studentCode),
-          qrIssuedAt: Date.now()
-        };
-        count++;
+          phone: parts[2] || ""
+        });
       });
-      if (!count) {
+      if (!incoming.length) {
         showToast("Không tìm thấy dòng hợp lệ.", "warning");
         return;
       }
-      try {
-        await DB.saveStudentsMap(classId, map);
-        state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
-        DB.writeCache(state.db);
-        closeModal();
-        showToast(`Đã nhập ${count} học sinh, tự động tạo Mã HS và mã QR cố định.`, "success");
-        render();
-      } catch (err) {
-        showToast("Lỗi nhập danh sách: " + err.message, "error");
-      }
+      closeModal();
+      await processBatchStudentImport(classId, incoming, "dán danh sách");
     };
   }
 
@@ -1167,39 +1255,124 @@
       const wb = window.XLSX.read(buf, { type: "array" });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-      const map = {};
-      const usedCodes = new Set();
-      let count = 0;
+      const incoming = [];
       rows.forEach((r, idx) => {
         const fullName = String(r[0] || "").trim();
         if (!fullName) return;
         const lower = fullName.toLowerCase();
         if (idx === 0 && (lower.includes("họ") || lower.includes("tên"))) return;
-        const studentCode = generateStudentCode(classId, fullName, usedCodes);
+        incoming.push({
+          fullName,
+          studentClass: String(r[1] || "").trim(),
+          phone: String(r[2] || "").trim()
+        });
+      });
+      if (!incoming.length) {
+        showToast("Không tìm thấy dữ liệu học sinh hợp lệ trong file.", "warning");
+        return;
+      }
+      await processBatchStudentImport(classId, incoming, "Excel");
+    } catch (err) {
+      showToast("Lỗi đọc file Excel: " + err.message, "error");
+    }
+  }
+
+  async function processBatchStudentImport(classId, incoming, sourceLabel = "danh sách") {
+    const existingStudents = getStudentsForClass(classId);
+    const existingNames = new Set(existingStudents.map(s => normalizeName(s.fullName)));
+    const seenInBatch = new Set();
+    const duplicateNames = [];
+
+    incoming.forEach(item => {
+      const norm = normalizeName(item.fullName);
+      if (existingNames.has(norm) || seenInBatch.has(norm)) {
+        if (!duplicateNames.some(d => normalizeName(d) === norm)) {
+          duplicateNames.push(item.fullName);
+        }
+      }
+      seenInBatch.add(norm);
+    });
+
+    const commitRows = async (keepDuplicates) => {
+      const seenCommit = new Set(existingNames);
+      const map = {};
+      const usedCodes = new Set();
+      let count = 0;
+      let skipped = 0;
+
+      incoming.forEach(item => {
+        const norm = normalizeName(item.fullName);
+        if (!keepDuplicates && seenCommit.has(norm)) {
+          skipped++;
+          return;
+        }
+        seenCommit.add(norm);
+        const studentCode = generateStudentCode(classId, item.fullName, usedCodes);
         const id = uid("stu");
         map[id] = {
           id,
           studentCode,
-          fullName,
-          studentClass: String(r[1] || "").trim(),
-          phone: String(r[2] || "").trim(),
+          fullName: item.fullName,
+          studentClass: item.studentClass || "",
+          phone: item.phone || "",
           qrToken: generateQrToken(studentCode),
           qrIssuedAt: Date.now()
         };
         count++;
       });
+
       if (!count) {
-        showToast("Không tìm thấy dữ liệu học sinh hợp lệ trong file.", "warning");
+        showToast("Tất cả học sinh trong danh sách đều bị trùng và đã được bỏ qua.", "warning");
         return;
       }
-      await DB.saveStudentsMap(classId, map);
-      state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
-      DB.writeCache(state.db);
-      showToast(`Đã nhập ${count} học sinh từ Excel, tự động tạo Mã HS và mã QR cố định.`, "success");
-      render();
-    } catch (err) {
-      showToast("Lỗi đọc file Excel: " + err.message, "error");
+
+      try {
+        await DB.saveStudentsMap(classId, map);
+        state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
+        DB.writeCache(state.db);
+        const skipMsg = skipped > 0 ? ` (đã bỏ qua ${skipped} học sinh trùng tên)` : "";
+        showToast(`Đã nhập ${count} học sinh từ ${sourceLabel}${skipMsg}.`, "success");
+        render();
+      } catch (err) {
+        showToast("Lỗi lưu danh sách: " + err.message, "error");
+      }
+    };
+
+    if (!duplicateNames.length) {
+      await commitRows(true);
+      return;
     }
+
+    openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Phát hiện học sinh trùng tên</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <p style="font-size:13.5px;color:var(--on-surface-muted);margin-top:0;">
+        Hệ thống phát hiện <strong>${duplicateNames.length}</strong> tên học sinh bị trùng với danh sách lớp hoặc trùng trong ${esc(sourceLabel)}:
+      </p>
+      <div class="collapse-body" style="max-height:160px;overflow-y:auto;margin-bottom:14px;">
+        ${duplicateNames.map(n => `<div>• <strong>${esc(n)}</strong></div>`).join("")}
+      </div>
+      <p style="font-size:13px;color:var(--on-surface-muted);margin:0;">
+        Bạn muốn <strong>chỉ lấy 1</strong> (bỏ qua các bản trùng) hay <strong>lấy cả 2</strong> (vẫn tạo Mã HS riêng biệt cho từng em)?
+      </p>
+      <div class="modal-footer" style="flex-wrap:wrap;">
+        <button class="btn btn-outline" id="btnCancelDupModal" type="button">Hủy</button>
+        <button class="btn btn-outline" id="btnKeepBothDup" type="button">Lấy cả 2</button>
+        <button class="btn btn-primary" id="btnKeepOneDup" type="button">Chỉ lấy 1 (Bỏ trùng)</button>
+      </div>
+    `);
+    document.getElementById("btnCloseModal").onclick = closeModal;
+    document.getElementById("btnCancelDupModal").onclick = closeModal;
+    document.getElementById("btnKeepOneDup").onclick = async () => {
+      closeModal();
+      await commitRows(false);
+    };
+    document.getElementById("btnKeepBothDup").onclick = async () => {
+      closeModal();
+      await commitRows(true);
+    };
   }
 
   function openQrCardModal(cls, student) {
