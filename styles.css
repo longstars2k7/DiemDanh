@@ -839,7 +839,14 @@ table.data-table tbody tr:hover {
 
 .manual-input-row .input-control {
   flex: 1;
-  min-width: 180px;
+  min-width: 0;
+  width: 100%;
+  height: 46px;
+}
+
+.col-student-name {
+  min-width: 170px;
+  white-space: nowrap;
 }
 
 .info-banner {
@@ -1111,8 +1118,14 @@ table.data-table tbody tr:hover {
   }
   .manual-input-row {
     flex-direction: column;
+    align-items: stretch;
   }
-  .manual-input-row .input-control,
+  .manual-input-row .input-control {
+    flex: none;
+    width: 100%;
+    height: 46px;
+    font-size: 14.5px;
+  }
   .manual-input-row .btn {
     width: 100%;
   }

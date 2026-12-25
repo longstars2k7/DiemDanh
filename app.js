@@ -1539,7 +1539,7 @@
               <div class="card-header-row">
                 <div>
                   <h2 class="card-title">Danh sách điểm danh</h2>
-                  <div style="font-size:13px;color:var(--on-surface-muted);">${checkedCount}/${students.length} học sinh đã điểm danh</div>
+                  <div id="sessionCheckedCount" style="font-size:13px;color:var(--on-surface-muted);">${checkedCount}/${students.length} học sinh đã điểm danh</div>
                 </div>
                 <span class="pill pill-green">● Trực tiếp</span>
               </div>
@@ -1555,71 +1555,7 @@
                 </form>
               </div>
 
-              ${(() => {
-                const mq = state.manualSearch.trim().toLowerCase();
-                const shownStudents = mq
-                  ? students.filter(s =>
-                      String(s.fullName).toLowerCase().includes(mq) ||
-                      String(s.studentCode).toLowerCase().includes(mq) ||
-                      String(s.qrToken).toLowerCase().includes(mq)
-                    )
-                  : students;
-                return `
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:12.5px;color:var(--on-surface-muted);">
-                    <span>Hiển thị ${shownStudents.length}/${students.length} học sinh</span>
-                  </div>
-                  <div class="table-wrap">
-                    <table class="data-table">
-                      <thead>
-                        <tr>
-                          <th>HỌC SINH</th>
-                          <th>MÃ HS</th>
-                          <th>NGƯỜI ĐIỂM DANH</th>
-                          <th>TRẠNG THÁI</th>
-                          <th>NHẬT KÝ</th>
-                          <th>THAO TÁC</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${shownStudents.length ? shownStudents.map(stu => {
-                          const rec = attMap[stu.id];
-                          const st = rec ? rec.status : "unmarked";
-                          const badge = st === "present"
-                            ? `<span class="pill pill-green">Có mặt</span>`
-                            : st === "late"
-                              ? `<span class="pill pill-gold">Đi muộn</span>`
-                              : st === "absent_excused"
-                                ? `<span class="pill pill-gold">Vắng (P)</span>`
-                                : (st === "absent_unexcused" || st === "absent")
-                                  ? `<span class="pill pill-red">Vắng (KP)</span>`
-                                  : `<span class="pill pill-muted">Chưa quét</span>`;
-                          return `
-                            <tr>
-                              <td><strong>${esc(stu.fullName)}</strong></td>
-                              <td class="mono">${esc(stu.studentCode)}</td>
-                              <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
-                              <td>${badge}</td>
-                              <td class="mono" style="font-size:12px;color:var(--on-surface-muted);white-space:nowrap;">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</td>
-                              <td>
-                                ${activeSession.status === "open" ? `
-                                  <div class="action-btn-group">
-                                    <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="present" type="button">Có mặt</button>
-                                    <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="late" type="button">Đi muộn</button>
-                                    <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_excused" type="button">Vắng (P)</button>
-                                    <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_unexcused" type="button">Vắng (KP)</button>
-                                  </div>
-                                ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Đã chốt</span>`}
-                              </td>
-                            </tr>
-                          `;
-                        }).join("") : `
-                          <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Không tìm thấy học sinh phù hợp.</td></tr>
-                        `}
-                      </tbody>
-                    </table>
-                  </div>
-                `;
-              })()}
+              <div id="sessionAttendanceBlock">${renderSessionAttendanceBlock(cls, activeSession)}</div>
             </section>
           </div>
         ` : `
@@ -1630,6 +1566,101 @@
         `}
       ` : ""}
     `;
+  }
+
+  function renderSessionAttendanceBlock(cls, activeSession) {
+    const students = getStudentsForClass(cls.id);
+    const attMap = getAttendanceMap(cls.id, activeSession.id);
+    const mq = state.manualSearch.trim().toLowerCase();
+    const shownStudents = mq
+      ? students.filter(s =>
+          String(s.fullName).toLowerCase().includes(mq) ||
+          String(s.studentCode).toLowerCase().includes(mq) ||
+          String(s.qrToken).toLowerCase().includes(mq)
+        )
+      : students;
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:12.5px;color:var(--on-surface-muted);">
+        <span>Hiển thị ${shownStudents.length}/${students.length} học sinh</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>MÃ HS</th>
+              <th class="col-student-name">HỌC SINH</th>
+              <th>NGƯỜI ĐIỂM DANH</th>
+              <th>TRẠNG THÁI</th>
+              <th>NHẬT KÝ</th>
+              <th>THAO TÁC</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${shownStudents.length ? shownStudents.map(stu => {
+              const rec = attMap[stu.id];
+              const st = rec ? rec.status : "unmarked";
+              const badge = st === "present"
+                ? `<span class="pill pill-green">Có mặt</span>`
+                : st === "late"
+                  ? `<span class="pill pill-gold">Đi muộn</span>`
+                  : st === "absent_excused"
+                    ? `<span class="pill pill-gold">Vắng (P)</span>`
+                    : (st === "absent_unexcused" || st === "absent")
+                      ? `<span class="pill pill-red">Vắng (KP)</span>`
+                      : `<span class="pill pill-muted">Chưa quét</span>`;
+              return `
+                <tr>
+                  <td class="mono">${esc(stu.studentCode)}</td>
+                  <td class="col-student-name"><strong>${esc(stu.fullName)}</strong></td>
+                  <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
+                  <td>${badge}</td>
+                  <td class="mono" style="font-size:12px;color:var(--on-surface-muted);white-space:nowrap;">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</td>
+                  <td>
+                    ${activeSession.status === "open" ? `
+                      <div class="action-btn-group">
+                        <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="present" type="button">Có mặt</button>
+                        <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="late" type="button">Đi muộn</button>
+                        <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_excused" type="button">Vắng (P)</button>
+                        <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_unexcused" type="button">Vắng (KP)</button>
+                      </div>
+                    ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Đã chốt</span>`}
+                  </td>
+                </tr>
+              `;
+            }).join("") : `
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Không tìm thấy học sinh phù hợp.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function bindSessionRowActions(cls, activeSession) {
+    document.querySelectorAll(".btn-mark-row").forEach(btn => {
+      btn.onclick = async () => {
+        await markStudentAttendance(cls.id, activeSession.id, btn.dataset.sid, btn.dataset.status, "manual");
+      };
+    });
+  }
+
+  function updateSessionAttendanceInPlace(cls, activeSession) {
+    const students = getStudentsForClass(cls.id);
+    const attMap = getAttendanceMap(cls.id, activeSession.id);
+    const checkedCount = students.filter(s => {
+      const r = attMap[s.id];
+      return r && (r.status === "present" || r.status === "late");
+    }).length;
+    const countEl = document.getElementById("sessionCheckedCount");
+    if (countEl) countEl.textContent = `${checkedCount}/${students.length} học sinh đã điểm danh`;
+    const block = document.getElementById("sessionAttendanceBlock");
+    if (block) {
+      const prevLeft = block.querySelector(".table-wrap")?.scrollLeft || 0;
+      block.innerHTML = renderSessionAttendanceBlock(cls, activeSession);
+      const wrap = block.querySelector(".table-wrap");
+      if (wrap && prevLeft > 0) wrap.scrollLeft = prevLeft;
+      bindSessionRowActions(cls, activeSession);
+    }
   }
 
   function bindSessionsView() {
@@ -1795,11 +1826,7 @@
       };
     }
 
-    document.querySelectorAll(".btn-mark-row").forEach(btn => {
-      btn.onclick = async () => {
-        await markStudentAttendance(cls.id, activeSession.id, btn.dataset.sid, btn.dataset.status, "manual");
-      };
-    });
+    bindSessionRowActions(cls, activeSession);
   }
 
   async function startQrScanner(cls, activeSession) {
@@ -1808,7 +1835,7 @@
       return;
     }
     state.scannerActive = true;
-    state.cameraZoom = 1;
+    state.cameraZoom = 2;
     state.cameraZoomMin = 1;
     state.cameraZoomMax = 4;
     state.cameraZoomStep = 0.2;
@@ -1866,22 +1893,24 @@
     const video = document.querySelector("#qrReaderBox video");
     const stream = video && video.srcObject;
     const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
-    if (!track || !track.getCapabilities) return;
-    const caps = track.getCapabilities();
-    if (caps && caps.zoom) {
-      state.cameraHardwareZoom = true;
-      state.cameraZoomMin = caps.zoom.min || 1;
-      state.cameraZoomMax = Math.min(caps.zoom.max || 5, 8);
-      state.cameraZoomStep = caps.zoom.step || 0.1;
-      state.cameraZoom = caps.zoom.min || 1;
-      const slider = document.getElementById("cameraZoomSlider");
-      if (slider) {
-        slider.min = state.cameraZoomMin;
-        slider.max = state.cameraZoomMax;
-        slider.step = state.cameraZoomStep;
-        slider.value = state.cameraZoom;
+    if (track && track.getCapabilities) {
+      const caps = track.getCapabilities();
+      if (caps && caps.zoom) {
+        state.cameraHardwareZoom = true;
+        state.cameraZoomMin = caps.zoom.min || 1;
+        state.cameraZoomMax = Math.min(caps.zoom.max || 5, 8);
+        state.cameraZoomStep = caps.zoom.step || 0.1;
+        state.cameraZoom = Math.max(state.cameraZoomMin, Math.min(state.cameraZoomMax, 2));
+        const slider = document.getElementById("cameraZoomSlider");
+        if (slider) {
+          slider.min = state.cameraZoomMin;
+          slider.max = state.cameraZoomMax;
+          slider.step = state.cameraZoomStep;
+          slider.value = state.cameraZoom;
+        }
       }
     }
+    applyCameraZoom(state.cameraZoom);
   }
 
   async function applyCameraZoom(nextZoom) {
@@ -1973,12 +2002,12 @@
           ? "warning"
           : "success";
       showToast(`✓ ${stu.fullName} (${stu.studentCode}): ${label}`, toastType);
-      // Update table without killing active camera
-      if (!state.scannerActive) {
+      const clsObj = state.db.classes[classId];
+      const sesObj = state.db.sessions[classId]?.[sessionId];
+      if (clsObj && sesObj && document.getElementById("sessionAttendanceBlock")) {
+        updateSessionAttendanceInPlace(clsObj, sesObj);
+      } else if (!state.scannerActive) {
         render();
-      } else {
-        const tbody = document.querySelector(".session-split table.data-table tbody");
-        if (tbody) render();
       }
     } catch (err) {
       showToast("Lỗi lưu điểm danh: " + err.message, "error");
@@ -2071,7 +2100,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Báo cáo điểm danh</h1>
-          <p class="page-subtitle">Cập nhật trực tiếp từ Firebase. Người xem không cần đăng nhập vẫn theo dõi được trạng thái có mặt / vắng.</p>
+          <p class="page-subtitle">Cập nhật trực tiếp theo thời gian thực. Người xem không cần đăng nhập vẫn theo dõi được trạng thái có mặt / đi muộn / vắng.</p>
         </div>
         <div class="page-actions">
           ${cls && students.length ? `<button class="btn btn-primary" id="btnExportExcel" type="button">↓ Xuất Excel</button>` : ""}
@@ -2301,13 +2330,20 @@
   // =========================================================
   // VIEW 5: TÀI KHOẢN PHỤ TRÁCH (ADMIN ONLY)
   // =========================================================
+  function canManageAccountItem(acc) {
+    if (isAdmin()) return true;
+    if (!canManageStaff() || !state.auth) return false;
+    return acc.username === state.auth.username || acc.createdBy === state.auth.username;
+  }
+
   function renderAccountsView() {
     const staffList = Object.values(state.db.staff_accounts || {}).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const showActionCol = canManageStaff();
     return `
       <div class="page-header">
         <div>
           <h1 class="page-title">Tài khoản phụ trách</h1>
-          <p class="page-subtitle">${isAdmin() ? "Admin tạo tài khoản, mật khẩu và phân quyền cho các phụ trách." : "Bạn được cấp quyền tạo tài khoản phụ trách mới."}</p>
+          <p class="page-subtitle">${isAdmin() ? "Admin tạo tài khoản, mật khẩu và phân quyền cho các phụ trách." : "Bạn được cấp quyền tạo tài khoản phụ trách mới, sửa/xóa tài khoản của mình và các tài khoản bạn đã tạo."}</p>
         </div>
         <div class="page-actions">
           ${isAdmin() ? `<button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình</button>` : ""}
@@ -2333,11 +2369,13 @@
                 <th>HỌ VÀ TÊN</th>
                 <th>QUYỀN TẠO PHỤ TRÁCH</th>
                 <th>TRẠNG THÁI</th>
-                ${isAdmin() ? `<th>THAO TÁC</th>` : ""}
+                ${showActionCol ? `<th>THAO TÁC</th>` : ""}
               </tr>
             </thead>
             <tbody>
-              ${staffList.length ? staffList.map((acc, idx) => `
+              ${staffList.length ? staffList.map((acc, idx) => {
+                const canTouch = canManageAccountItem(acc);
+                return `
                 <tr>
                   <td>${idx + 1}</td>
                   <td class="mono"><strong>${esc(acc.username)}</strong></td>
@@ -2352,21 +2390,26 @@
                       ${acc.active !== false ? "Đang hoạt động" : "Đang khóa"}
                     </span>
                   </td>
-                  ${isAdmin() ? `
+                  ${showActionCol ? `
                     <td>
-                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                        <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
-                        <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
-                          ${acc.active !== false ? "Khóa" : "Mở khóa"}
-                        </button>
-                        <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
-                      </div>
+                      ${canTouch ? `
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                          <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
+                          ${isAdmin() ? `
+                            <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
+                              ${acc.active !== false ? "Khóa" : "Mở khóa"}
+                            </button>
+                          ` : ""}
+                          <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
+                        </div>
+                      ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Chỉ xem</span>`}
                     </td>
                   ` : ""}
                 </tr>
-              `).join("") : `
+              `;
+              }).join("") : `
                 <tr>
-                  <td colspan="${isAdmin() ? 6 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                  <td colspan="${showActionCol ? 6 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                     Chưa có tài khoản phụ trách nào. Bấm <strong>+ Tạo tài khoản phụ trách</strong> để cấp tài khoản mới.
                   </td>
                 </tr>
@@ -2469,7 +2512,9 @@
       const fullName = document.getElementById("staffFullName").value.trim();
       const pass = document.getElementById("staffPass").value;
       const canManageEl = document.getElementById("staffCanManage");
-      const canManageStaffFlag = isAdmin() ? Boolean(canManageEl && canManageEl.checked) : false;
+      const canManageStaffFlag = isAdmin()
+        ? Boolean(canManageEl && canManageEl.checked)
+        : Boolean(existing?.canManageStaff);
       if (!username || username === ADMIN_USER) {
         errEl.textContent = "Tên đăng nhập không hợp lệ.";
         errEl.style.display = "block";
@@ -2489,7 +2534,7 @@
         canManageStaff: canManageStaffFlag,
         active: existing ? existing.active !== false : true,
         createdAt: existing?.createdAt || Date.now(),
-        createdBy: state.auth?.username || ADMIN_USER
+        createdBy: existing?.createdBy || (state.auth?.username || ADMIN_USER)
       };
       try {
         await DB.saveStaffAccount(username, payload);
