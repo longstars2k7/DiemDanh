@@ -2649,7 +2649,58 @@
     if (prevWinY > 0) window.scrollTo(0, prevWinY);
   }
 
+  function initAntiDevTools() {
+    document.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const key = (e.key || "").toUpperCase();
+      const ctrlOrCmd = e.ctrlKey || e.metaKey;
+      if (
+        key === "F12" ||
+        (ctrlOrCmd && e.shiftKey && ["I", "J", "C", "K"].includes(key)) ||
+        (ctrlOrCmd && key === "U")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        showToast("Không được phép sử dụng DevTools / F12.", "warning");
+      }
+    }, true);
+
+    const toggleOverlay = (show) => {
+      let overlay = document.getElementById("devtoolsBlockOverlay");
+      if (show) {
+        if (!overlay) {
+          overlay = document.createElement("div");
+          overlay.id = "devtoolsBlockOverlay";
+          overlay.className = "devtools-block-overlay";
+          overlay.innerHTML = `
+            <div class="card" style="max-width:420px;padding:28px;">
+              <h2 style="margin:0 0 8px;color:var(--wrong);">Truy cập bị hạn chế</h2>
+              <p style="margin:0;color:var(--on-surface-muted);font-size:14px;">
+                Vui lòng đóng Công cụ nhà phát triển (DevTools / F12) để tiếp tục sử dụng hệ thống Điểm danh.
+              </p>
+            </div>
+          `;
+          document.body.appendChild(overlay);
+        }
+      } else if (overlay) {
+        overlay.remove();
+      }
+    };
+
+    setInterval(() => {
+      const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+      if (!isDesktop) return;
+      const widthDiff = window.outerWidth - window.innerWidth > 170;
+      const heightDiff = window.outerHeight - window.innerHeight > 190;
+      toggleOverlay(widthDiff || heightDiff);
+    }, 1000);
+  }
+
   function init() {
+    initAntiDevTools();
     applyTheme();
     applyRail();
     restoreSession();
