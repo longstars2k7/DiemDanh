@@ -180,10 +180,13 @@
     return Boolean(state.auth);
   }
 
-  function generateStudentCode(classId, fullName = "") {
+  function generateStudentCode(classId, fullName = "", extraUsedCodes = null) {
     const existingCodes = new Set(
       getStudentsForClass(classId).map(s => String(s.studentCode || "").toUpperCase())
     );
+    if (extraUsedCodes) {
+      extraUsedCodes.forEach(c => existingCodes.add(c));
+    }
     const words = String(fullName || "")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -197,6 +200,9 @@
     while (existingCodes.has(candidate)) {
       seq++;
       candidate = `HS${initials}${String(seq).padStart(3, "0")}`;
+    }
+    if (extraUsedCodes) {
+      extraUsedCodes.add(candidate);
     }
     return candidate;
   }
@@ -1077,14 +1083,14 @@
   function openImportCsvModal(classId) {
     openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Nhập danh sách học sinh (CSV)</h3>
+        <h3 class="modal-title">Dán danh sách học sinh</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <p style="font-size:13px;color:var(--on-surface-muted);margin-top:0;">
-        Mỗi dòng gồm: <code>Mã HS, Họ và tên, Lớp/Tổ, Điện thoại</code> (cách nhau bởi dấu phẩy hoặc Tab). Hệ thống tự động tạo mã QR cố định cho từng em.
+        Mỗi dòng gồm: <code>Họ và tên, Lớp/Tổ, Điện thoại</code> (cách nhau bởi dấu phẩy hoặc Tab; Lớp/Tổ và Điện thoại có thể bỏ trống). Hệ thống tự động tạo <strong>Mã HS</strong> và <strong>mã QR cố định</strong> cho từng em.
       </p>
       <div class="form-group">
-        <textarea class="input-control" id="csvTextarea" rows="7" style="height:auto;padding:10px;" placeholder="HS001, Nguyễn Văn A, 10A1, 0901234567&#10;HS002, Trần Thị B, 10A1, 0907654321"></textarea>
+        <textarea class="input-control" id="csvTextarea" rows="7" style="height:auto;padding:10px;" placeholder="Nguyễn Văn A, 10A1, 0901234567&#10;Trần Thị B, 10A1&#10;Lê Văn C"></textarea>
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
@@ -1098,22 +1104,24 @@
       if (!raw) return;
       const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       const map = {};
+      const usedCodes = new Set();
       let count = 0;
       lines.forEach(line => {
         const parts = line.split(/[,\t;]/).map(p => p.trim());
-        if (parts.length >= 2 && parts[0] && parts[1]) {
-          const id = uid("stu");
-          map[id] = {
-            id,
-            studentCode: parts[0],
-            fullName: parts[1],
-            studentClass: parts[2] || "",
-            phone: parts[3] || "",
-            qrToken: generateQrToken(parts[0]),
-            qrIssuedAt: Date.now()
-          };
-          count++;
-        }
+        const fullName = parts[0] || "";
+        if (!fullName) return;
+        const studentCode = generateStudentCode(classId, fullName, usedCodes);
+        const id = uid("stu");
+        map[id] = {
+          id,
+          studentCode,
+          fullName,
+          studentClass: parts[1] || "",
+          phone: parts[2] || "",
+          qrToken: generateQrToken(studentCode),
+          qrIssuedAt: Date.now()
+        };
+        count++;
       });
       if (!count) {
         showToast("Không tìm thấy dòng hợp lệ.", "warning");
@@ -1124,7 +1132,7 @@
         state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
         DB.writeCache(state.db);
         closeModal();
-        showToast(`Đã nhập ${count} học sinh và cấp mã QR cố định.`, "success");
+        showToast(`Đã nhập ${count} học sinh, tự động tạo Mã HS và mã QR cố định.`, "success");
         render();
       } catch (err) {
         showToast("Lỗi nhập danh sách: " + err.message, "error");
@@ -1138,9 +1146,10 @@
       return;
     }
     const rows = [
-      ["Mã học sinh", "Họ và tên", "Lớp / Tổ", "Điện thoại"],
-      ["HS001", "Nguyễn Văn A", "10A1", "0901234567"],
-      ["HS002", "Trần Thị B", "10A1", "0907654321"]
+      ["Họ và tên", "Lớp / Tổ", "Điện thoại"],
+      ["Nguyễn Văn A", "10A1", "0901234567"],
+      ["Trần Thị B", "10A1", ""],
+      ["Lê Văn C", "", ""]
     ];
     const ws = window.XLSX.utils.aoa_to_sheet(rows);
     const wb = window.XLSX.utils.book_new();
@@ -1159,20 +1168,22 @@
       const ws = wb.Sheets[wb.SheetNames[0]];
       const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
       const map = {};
+      const usedCodes = new Set();
       let count = 0;
       rows.forEach((r, idx) => {
-        const c0 = String(r[0] || "").trim();
-        const c1 = String(r[1] || "").trim();
-        if (!c0 || !c1) return;
-        if (idx === 0 && (c0.toLowerCase().includes("mã") || c1.toLowerCase().includes("họ"))) return;
+        const fullName = String(r[0] || "").trim();
+        if (!fullName) return;
+        const lower = fullName.toLowerCase();
+        if (idx === 0 && (lower.includes("họ") || lower.includes("tên"))) return;
+        const studentCode = generateStudentCode(classId, fullName, usedCodes);
         const id = uid("stu");
         map[id] = {
           id,
-          studentCode: c0,
-          fullName: c1,
-          studentClass: String(r[2] || "").trim(),
-          phone: String(r[3] || "").trim(),
-          qrToken: generateQrToken(c0),
+          studentCode,
+          fullName,
+          studentClass: String(r[1] || "").trim(),
+          phone: String(r[2] || "").trim(),
+          qrToken: generateQrToken(studentCode),
           qrIssuedAt: Date.now()
         };
         count++;
@@ -1184,7 +1195,7 @@
       await DB.saveStudentsMap(classId, map);
       state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
       DB.writeCache(state.db);
-      showToast(`Đã nhập ${count} học sinh từ Excel và cấp mã QR cố định.`, "success");
+      showToast(`Đã nhập ${count} học sinh từ Excel, tự động tạo Mã HS và mã QR cố định.`, "success");
       render();
     } catch (err) {
       showToast("Lỗi đọc file Excel: " + err.message, "error");
