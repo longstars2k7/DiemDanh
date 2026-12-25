@@ -1,5 +1,5 @@
 (function () {
-  const DEFAULT_FIREBASE_DB_URL = "https://ketcup1-7-default-rtdb.asia-southeast1.firebasedatabase.app";
+  const DEFAULT_FIREBASE_DB_URL = "https://diemdanh-7e612-default-rtdb.asia-southeast1.firebasedatabase.app";
   const DB_URL_STORAGE_KEY = "diemdanh_firebase_url_v1";
   const CACHE_KEY = "diemdanh_rtdb_cache_v1";
   const ROOT_NODE = "diemdanh";
