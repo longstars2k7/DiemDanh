@@ -173,7 +173,7 @@
   }
 
   function canManageStaff() {
-    return isAdmin() || Boolean(state.auth && state.auth.role === "staff" && state.auth.canManageStaff);
+    return isLoggedIn();
   }
 
   function isLoggedIn() {
@@ -463,7 +463,7 @@
       return `
         <section class="card">
           <span class="selector-label">LỚP HỌC</span>
-          <div style="color:var(--on-surface-muted);font-size:13.5px;">Chưa có lớp nào. ${isAdmin() ? "Hãy bấm <strong>+ Tạo lớp</strong> hoặc <strong>Tạo lớp mẫu</strong>." : ""}</div>
+          <div style="color:var(--on-surface-muted);font-size:13.5px;">Chưa có lớp nào. ${isLoggedIn() ? "Hãy bấm <strong>+ Tạo lớp</strong> hoặc <strong>Tạo lớp mẫu</strong>." : ""}</div>
         </section>
       `;
     }
@@ -506,8 +506,8 @@
           <p class="page-subtitle">Quản lý danh sách lớp, thời khóa biểu và khởi tạo dữ liệu điểm danh.</p>
         </div>
         <div class="page-actions">
-          ${isAdmin() ? `<button class="btn btn-primary" id="btnCreateClass" type="button">+ Tạo lớp</button>` : ""}
-          ${isAdmin() ? `<button class="btn btn-outline" id="btnSeedDemo" type="button">Tạo lớp mẫu</button>` : ""}
+          ${isLoggedIn() ? `<button class="btn btn-primary" id="btnCreateClass" type="button">+ Tạo lớp</button>` : ""}
+          ${isLoggedIn() ? `<button class="btn btn-outline" id="btnSeedDemo" type="button">Tạo lớp mẫu</button>` : ""}
         </div>
       </div>
 
@@ -532,8 +532,8 @@
             <button class="btn btn-primary" id="btnGoStudents" type="button">Xem lớp và học sinh</button>
             <button class="btn btn-outline" id="btnGoSessions" type="button">Mở phiên điểm danh</button>
             <button class="btn btn-outline" id="btnGoReports" type="button">Xem báo cáo</button>
-            ${isAdmin() ? `<button class="btn btn-outline" id="btnEditClass" type="button">Sửa lớp</button>` : ""}
-            ${isAdmin() ? `<button class="btn btn-danger-outline" id="btnDeleteClass" type="button">Xóa lớp</button>` : ""}
+            ${isLoggedIn() ? `<button class="btn btn-outline" id="btnEditClass" type="button">Sửa lớp</button>` : ""}
+            ${isLoggedIn() ? `<button class="btn btn-danger-outline" id="btnDeleteClass" type="button">Xóa lớp</button>` : ""}
           </div>
         </section>
       ` : ""}
@@ -781,7 +781,7 @@
               </div>
             </div>
           ` : ""}
-          ${cls && isAdmin() ? `
+          ${cls && isLoggedIn() ? `
             <div class="dropdown-wrap" id="importExportDropdown">
               <button class="btn btn-outline" id="btnImportExportToggle" type="button">Nhập và xuất danh sách ▾</button>
               <div class="dropdown-menu" id="importExportMenu">
@@ -794,7 +794,7 @@
               </div>
             </div>
           ` : ""}
-          ${cls && isAdmin() ? `<button class="btn btn-primary" id="btnAddStudent" type="button">+ Thêm học sinh</button>` : ""}
+          ${cls && isLoggedIn() ? `<button class="btn btn-primary" id="btnAddStudent" type="button">+ Thêm học sinh</button>` : ""}
         </div>
       </div>
 
@@ -827,7 +827,7 @@
                   <th>LỚP / TỔ</th>
                   <th>ĐIỆN THOẠI</th>
                   <th>MÃ QR CỐ ĐỊNH</th>
-                  ${isAdmin() ? `<th>THAO TÁC</th>` : ""}
+                  ${isLoggedIn() ? `<th>THAO TÁC</th>` : ""}
                 </tr>
               </thead>
               <tbody>
@@ -843,7 +843,7 @@
                         QR: <span class="mono">${esc(s.qrToken)}</span>
                       </button>
                     </td>
-                    ${isAdmin() ? `
+                    ${isLoggedIn() ? `
                       <td>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
                           <button class="btn btn-outline btn-xs btn-edit-stu" data-sid="${esc(s.id)}" type="button">Sửa</button>
@@ -855,7 +855,7 @@
                   </tr>
                 `).join("") : `
                   <tr>
-                    <td colspan="${isAdmin() ? 7 : 6}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${isLoggedIn() ? 7 : 6}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có học sinh nào phù hợp.
                     </td>
                   </tr>
@@ -1489,7 +1489,7 @@
                   ${activeSession.status === "open" ? "Chốt phiên" : "Mở lại phiên"}
                 </button>
                 <button class="btn btn-outline btn-xs" id="btnEditSession" type="button">Sửa buổi học</button>
-                ${isAdmin() ? `<button class="btn btn-danger-outline btn-xs" id="btnDeleteSession" type="button">Xóa phiên</button>` : ""}
+                ${isLoggedIn() ? `<button class="btn btn-danger-outline btn-xs" id="btnDeleteSession" type="button">Xóa phiên</button>` : ""}
               </div>
 
               <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;">
