@@ -141,18 +141,16 @@ body.rail-collapsed .rail-hover-zone {
 }
 
 .rail-brand {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 14px;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: #1B4D3E;
+  color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  font-size: 16px;
-  letter-spacing: -0.03em;
   margin-bottom: 10px;
+  box-shadow: var(--shadow-sm);
 }
 
 .nav-item {
@@ -484,6 +482,89 @@ body[data-theme="dark"] .topbar {
 
 .btn-danger-outline:hover:not(:disabled) {
   background: var(--wrong-soft);
+}
+
+.btn-warning-outline {
+  background: var(--surface);
+  color: #9B7422;
+  border: 1px solid rgba(201, 155, 59, 0.45);
+}
+
+body[data-theme="dark"] .btn-warning-outline {
+  color: #F4C96B;
+}
+
+.btn-warning-outline:hover:not(:disabled) {
+  background: var(--gold-soft);
+}
+
+.dropdown-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: var(--shadow-lg);
+  z-index: 60;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dropdown-menu.open {
+  display: flex;
+}
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--on-surface);
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.dropdown-item:hover {
+  background: var(--surface-variant);
+}
+
+.manual-results-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manual-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+}
+
+.action-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .pill {
@@ -917,10 +998,68 @@ table.data-table tbody tr:hover {
     display: inline-flex;
   }
   .page-container {
-    padding: 16px 14px 88px;
+    padding: 14px 12px 92px;
   }
   .topbar-inner {
-    padding: 10px 14px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand-logo {
+    font-size: 16px;
+  }
+  .save-status {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .page-header {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .page-title {
+    font-size: 22px;
+  }
+  .page-subtitle {
+    font-size: 12.5px;
+  }
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions .btn,
+  .page-actions .dropdown-wrap {
+    flex: 1 1 auto;
+  }
+  .page-actions .dropdown-wrap .btn {
+    width: 100%;
+  }
+  .card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .search-box {
+    min-width: 100%;
+    max-width: none;
+  }
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  table.data-table {
+    font-size: 12.5px;
+  }
+  table.data-table thead th,
+  table.data-table tbody td {
+    padding: 10px 10px;
+  }
+  .manual-input-row {
+    flex-direction: column;
+  }
+  .manual-input-row .input-control,
+  .manual-input-row .btn {
+    width: 100%;
+  }
+  .modal-card {
+    padding: 16px;
+    border-radius: 16px;
+    max-height: 92vh;
   }
   .form-grid-2 {
     grid-template-columns: 1fr;
@@ -934,15 +1073,15 @@ table.data-table tbody tr:hover {
     z-index: 50;
     background: var(--surface);
     border-top: 1px solid var(--outline);
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     justify-content: space-around;
   }
   .nav-bottom .nav-item {
-    padding: 4px;
+    padding: 4px 2px;
     font-size: 10.5px;
   }
   .nav-bottom .nav-item-pill {
-    width: 44px;
+    width: 40px;
     height: 28px;
   }
   .toast-container {
@@ -950,6 +1089,26 @@ table.data-table tbody tr:hover {
     right: 12px;
     left: 12px;
     max-width: none;
+  }
+  .footer {
+    padding: 14px 12px 84px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pill-role {
+    display: none;
+  }
+  .user-chip-name {
+    max-width: 90px;
+  }
+  .dropdown-menu {
+    left: 0;
+    right: auto;
+    width: 100%;
   }
 }
 

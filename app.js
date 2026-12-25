@@ -15,6 +15,7 @@
     selectedSessionId: "",
     studentSearch: "",
     reportSearch: "",
+    manualSearch: "",
     scanStatusMode: "present", // present | late
     scannerActive: false,
     scheduleOpen: false,
@@ -185,7 +186,7 @@
           showToast("Tài khoản phụ trách đã bị khóa hoặc xóa.", "error");
         }
       }
-      setSyncStatus("online", "Đã đồng bộ Firebase");
+      setSyncStatus("online", "Đã đồng bộ");
       render();
     } catch (err) {
       const cached = DB.readCache();
@@ -475,7 +476,7 @@
           <h2 class="class-card-title">${esc(cls.name)}</h2>
           <div class="class-meta-list">
             <div>${esc(cls.year || "2026-2027")} · ${esc(cls.semester || "Kỳ 1")}</div>
-            <div>Mã môn/khối: <strong>${esc(cls.courseCode || "—")}</strong> · Mã lớp: <strong>${esc(cls.code)}</strong></div>
+            <div>Phụ trách: <strong>${esc(cls.courseCode || "—")}</strong> · Mã lớp: <strong>${esc(cls.code || "—")}</strong></div>
             <div>
               <button class="collapse-toggle" id="btnToggleSchedule" type="button">
                 <span>${state.scheduleOpen ? "▼" : "▶"} Thời khóa biểu</span>
@@ -561,12 +562,12 @@
         </div>
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="form-label" for="clsCode">Mã lớp *</label>
-            <input class="input-control" id="clsCode" type="text" value="${esc(existing?.code || "")}" placeholder="Ví dụ: 10A1-01" required />
+            <label class="form-label" for="clsCode">Mã lớp</label>
+            <input class="input-control" id="clsCode" type="text" value="${esc(existing?.code || "")}" placeholder="Ví dụ: 10A1-01 (không bắt buộc)" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="clsCourse">Mã khối / Học phần</label>
-            <input class="input-control" id="clsCourse" type="text" value="${esc(existing?.courseCode || "")}" placeholder="Ví dụ: K10-TIN" />
+            <label class="form-label" for="clsCourse">Phụ trách</label>
+            <input class="input-control" id="clsCourse" type="text" value="${esc(existing?.courseCode || "")}" placeholder="Ví dụ: Thầy Nguyễn Văn A" />
           </div>
         </div>
         <div class="form-grid-2">
@@ -697,7 +698,7 @@
       state.selectedClassId = classId;
       state.selectedSessionId = ses3.id;
       DB.writeCache(state.db);
-      setSyncStatus("online", "Đã đồng bộ Firebase");
+      setSyncStatus("online", "Đã đồng bộ");
       showToast("Đã tạo lớp mẫu với 6 học sinh và 3 buổi điểm danh.", "success");
       render();
     } catch (err) {
@@ -729,7 +730,19 @@
         </div>
         <div class="page-actions">
           ${cls && allStudents.length ? `<button class="btn btn-outline" id="btnPrintAllQr" type="button">In thẻ QR cả lớp</button>` : ""}
-          ${cls && isAdmin() ? `<button class="btn btn-outline" id="btnImportCsv" type="button">Nhập CSV</button>` : ""}
+          ${cls && isAdmin() ? `
+            <div class="dropdown-wrap" id="importExportDropdown">
+              <button class="btn btn-outline" id="btnImportExportToggle" type="button">Nhập và xuất danh sách ▾</button>
+              <div class="dropdown-menu" id="importExportMenu">
+                <button class="dropdown-item" id="btnDownloadTemplate" type="button">↓ Mẫu danh sách</button>
+                <label class="dropdown-item" style="cursor:pointer;">
+                  ↑ Tải Excel
+                  <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv" hidden />
+                </label>
+                <button class="dropdown-item" id="btnImportCsv" type="button">Dán danh sách</button>
+              </div>
+            </div>
+          ` : ""}
           ${cls && isAdmin() ? `<button class="btn btn-primary" id="btnAddStudent" type="button">+ Thêm học sinh</button>` : ""}
         </div>
       </div>
@@ -826,8 +839,41 @@
     const btnAdd = document.getElementById("btnAddStudent");
     if (btnAdd) btnAdd.onclick = () => openStudentModal(cls.id);
 
+    const btnDropToggle = document.getElementById("btnImportExportToggle");
+    const dropMenu = document.getElementById("importExportMenu");
+    if (btnDropToggle && dropMenu) {
+      btnDropToggle.onclick = (e) => {
+        e.stopPropagation();
+        dropMenu.classList.toggle("open");
+      };
+      document.addEventListener("click", () => dropMenu.classList.remove("open"), { once: true });
+    }
+
+    const btnTemplate = document.getElementById("btnDownloadTemplate");
+    if (btnTemplate) {
+      btnTemplate.onclick = () => {
+        dropMenu?.classList.remove("open");
+        downloadStudentTemplate();
+      };
+    }
+
+    const excelInput = document.getElementById("excelFileInput");
+    if (excelInput) {
+      excelInput.onchange = async (e) => {
+        dropMenu?.classList.remove("open");
+        const file = e.target.files && e.target.files[0];
+        if (file) await importStudentsFromExcel(cls.id, file);
+        excelInput.value = "";
+      };
+    }
+
     const btnImport = document.getElementById("btnImportCsv");
-    if (btnImport) btnImport.onclick = () => openImportCsvModal(cls.id);
+    if (btnImport) {
+      btnImport.onclick = () => {
+        dropMenu?.classList.remove("open");
+        openImportCsvModal(cls.id);
+      };
+    }
 
     const btnPrintAll = document.getElementById("btnPrintAllQr");
     if (btnPrintAll) btnPrintAll.onclick = () => printAllQrCards(cls);
@@ -998,6 +1044,65 @@
         showToast("Lỗi nhập danh sách: " + err.message, "error");
       }
     };
+  }
+
+  function downloadStudentTemplate() {
+    if (!window.XLSX) {
+      showToast("Thư viện Excel chưa tải xong, vui lòng thử lại.", "warning");
+      return;
+    }
+    const rows = [
+      ["Mã học sinh", "Họ và tên", "Lớp / Tổ", "Điện thoại"],
+      ["HS001", "Nguyễn Văn A", "10A1", "0901234567"],
+      ["HS002", "Trần Thị B", "10A1", "0907654321"]
+    ];
+    const ws = window.XLSX.utils.aoa_to_sheet(rows);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "DanhSachHocSinh");
+    window.XLSX.writeFile(wb, "Mau_DanhSach_HocSinh.xlsx");
+  }
+
+  async function importStudentsFromExcel(classId, file) {
+    if (!window.XLSX) {
+      showToast("Thư viện Excel chưa tải xong, vui lòng thử lại.", "warning");
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: "array" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+      const map = {};
+      let count = 0;
+      rows.forEach((r, idx) => {
+        const c0 = String(r[0] || "").trim();
+        const c1 = String(r[1] || "").trim();
+        if (!c0 || !c1) return;
+        if (idx === 0 && (c0.toLowerCase().includes("mã") || c1.toLowerCase().includes("họ"))) return;
+        const id = uid("stu");
+        map[id] = {
+          id,
+          studentCode: c0,
+          fullName: c1,
+          studentClass: String(r[2] || "").trim(),
+          phone: String(r[3] || "").trim(),
+          qrToken: generateQrToken(c0),
+          qrIssuedAt: Date.now()
+        };
+        count++;
+      });
+      if (!count) {
+        showToast("Không tìm thấy dữ liệu học sinh hợp lệ trong file.", "warning");
+        return;
+      }
+      await DB.saveStudentsMap(classId, map);
+      state.db.students[classId] = { ...(state.db.students[classId] || {}), ...map };
+      DB.writeCache(state.db);
+      showToast(`Đã nhập ${count} học sinh từ Excel và cấp mã QR cố định.`, "success");
+      render();
+    } catch (err) {
+      showToast("Lỗi đọc file Excel: " + err.message, "error");
+    }
   }
 
   function openQrCardModal(cls, student) {
@@ -1198,14 +1303,44 @@
               </div>
 
               <div class="manual-checkin-box">
-                <h3 class="manual-checkin-title">Điểm danh thủ công / Nhập mã QR</h3>
+                <h3 class="manual-checkin-title">Điểm danh thủ công / Nhập tên, mã HS hoặc mã QR</h3>
                 <p class="manual-checkin-sub">
-                  Nhập <strong>Mã học sinh</strong> hoặc <strong>Mã QR</strong> để tìm và xác nhận có mặt cho <strong>${esc(activeSession.title)}</strong>.
+                  Nhập <strong>Tên học sinh</strong>, <strong>Mã học sinh</strong> hoặc <strong>Mã QR</strong> để tìm nhanh và xác nhận trạng thái cho <strong>${esc(activeSession.title)}</strong>.
                 </p>
                 <form class="manual-input-row" id="manualCheckinForm">
-                  <input class="input-control" id="manualCodeInput" type="text" placeholder="Nhập mã học sinh hoặc mã QR (VD: HS001 hoặc DD-...)" ${activeSession.status !== "open" ? "disabled" : ""} />
+                  <input class="input-control" id="manualCodeInput" type="search" value="${esc(state.manualSearch)}" placeholder="Nhập tên học sinh, mã HS hoặc mã QR..." ${activeSession.status !== "open" ? "disabled" : ""} />
                   <button class="btn btn-primary" type="submit" ${activeSession.status !== "open" ? "disabled" : ""}>Xác nhận có mặt</button>
                 </form>
+                ${(() => {
+                  const mq = state.manualSearch.trim().toLowerCase();
+                  if (!mq || activeSession.status !== "open") return "";
+                  const matched = students.filter(s =>
+                    String(s.fullName).toLowerCase().includes(mq) ||
+                    String(s.studentCode).toLowerCase().includes(mq) ||
+                    String(s.qrToken).toLowerCase().includes(mq)
+                  ).slice(0, 6);
+                  if (!matched.length) {
+                    return `<div style="margin-top:10px;font-size:12.5px;color:var(--wrong);">Không tìm thấy học sinh phù hợp với "${esc(state.manualSearch)}".</div>`;
+                  }
+                  return `
+                    <div class="manual-results-list">
+                      ${matched.map(m => `
+                        <div class="manual-result-item">
+                          <div>
+                            <strong>${esc(m.fullName)}</strong>
+                            <span class="mono" style="font-size:12px;color:var(--on-surface-muted);margin-left:6px;">${esc(m.studentCode)}</span>
+                          </div>
+                          <div class="action-btn-group">
+                            <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="present" type="button">Có mặt</button>
+                            <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="late" type="button">Đi muộn</button>
+                            <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="absent_excused" type="button">Vắng (có phép)</button>
+                            <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="absent_unexcused" type="button">Vắng (không phép)</button>
+                          </div>
+                        </div>
+                      `).join("")}
+                    </div>
+                  `;
+                })()}
               </div>
 
               <div class="table-wrap">
@@ -1216,7 +1351,8 @@
                       <th>MÃ HS</th>
                       <th>NGƯỜI ĐIỂM DANH</th>
                       <th>TRẠNG THÁI</th>
-                      <th>NHẬT KÝ / THAO TÁC</th>
+                      <th>NHẬT KÝ</th>
+                      <th>THAO TÁC</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1227,28 +1363,32 @@
                         ? `<span class="pill pill-green">Có mặt</span>`
                         : st === "late"
                           ? `<span class="pill pill-gold">Đi muộn</span>`
-                          : st === "absent"
-                            ? `<span class="pill pill-red">Vắng</span>`
-                            : `<span class="pill pill-muted">Chưa quét</span>`;
+                          : st === "absent_excused"
+                            ? `<span class="pill pill-gold">Vắng (có phép)</span>`
+                            : (st === "absent_unexcused" || st === "absent")
+                              ? `<span class="pill pill-red">Vắng (không phép)</span>`
+                              : `<span class="pill pill-muted">Chưa quét</span>`;
                       return `
                         <tr>
                           <td><strong>${esc(stu.fullName)}</strong></td>
                           <td class="mono">${esc(stu.studentCode)}</td>
                           <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
                           <td>${badge}</td>
+                          <td class="mono" style="font-size:12px;color:var(--on-surface-muted);white-space:nowrap;">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</td>
                           <td>
-                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                              <span style="font-size:12px;color:var(--on-surface-muted);">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</span>
-                              ${activeSession.status === "open" ? `
+                            ${activeSession.status === "open" ? `
+                              <div class="action-btn-group">
                                 <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="present" type="button">Có mặt</button>
-                                <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent" type="button">Vắng</button>
-                              ` : ""}
-                            </div>
+                                <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="late" type="button">Đi muộn</button>
+                                <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_excused" type="button">Vắng (có phép)</button>
+                                <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_unexcused" type="button">Vắng (không phép)</button>
+                              </div>
+                            ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Đã chốt</span>`}
                           </td>
                         </tr>
                       `;
                     }).join("") : `
-                      <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Lớp chưa có học sinh.</td></tr>
+                      <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Lớp chưa có học sinh.</td></tr>
                     `}
                   </tbody>
                 </table>
@@ -1369,6 +1509,20 @@
       };
     }
 
+    const manualInput = document.getElementById("manualCodeInput");
+    if (manualInput) {
+      manualInput.oninput = () => {
+        state.manualSearch = manualInput.value;
+        const pos = manualInput.selectionStart;
+        render();
+        const el = document.getElementById("manualCodeInput");
+        if (el) {
+          el.focus();
+          el.setSelectionRange(pos, pos);
+        }
+      };
+    }
+
     const manualForm = document.getElementById("manualCheckinForm");
     if (manualForm) {
       manualForm.onsubmit = async (e) => {
@@ -1376,8 +1530,19 @@
         const input = document.getElementById("manualCodeInput");
         const val = input.value.trim();
         if (!val) return;
-        const ok = await processScannedToken(cls, activeSession, val, "manual");
-        if (ok) input.value = "";
+        const students = getStudentsForClass(cls.id);
+        const exact = students.find(
+          s => s.qrToken.toLowerCase() === val.toLowerCase() || s.studentCode.toLowerCase() === val.toLowerCase()
+        );
+        const byName = students.filter(s => s.fullName.toLowerCase().includes(val.toLowerCase()));
+        const targetStu = exact || (byName.length === 1 ? byName[0] : null);
+        if (targetStu) {
+          await markStudentAttendance(cls.id, activeSession.id, targetStu.id, "present", "manual");
+          state.manualSearch = "";
+          render();
+        } else {
+          showToast("Hãy bấm nút trạng thái ở danh sách gợi ý bên dưới.", "warning");
+        }
       };
     }
 
@@ -1465,8 +1630,19 @@
       if (!state.db.attendance[classId][sessionId]) state.db.attendance[classId][sessionId] = {};
       state.db.attendance[classId][sessionId][studentId] = record;
       DB.writeCache(state.db);
-      const label = status === "present" ? "Có mặt" : status === "late" ? "Đi muộn" : "Vắng";
-      showToast(`✓ ${stu.fullName} (${stu.studentCode}): ${label}`, status === "absent" ? "warning" : "success");
+      const label = status === "present"
+        ? "Có mặt"
+        : status === "late"
+          ? "Đi muộn"
+          : status === "absent_excused"
+            ? "Vắng (có phép)"
+            : "Vắng (không phép)";
+      const toastType = (status === "absent_unexcused" || status === "absent")
+        ? "warning"
+        : status === "absent_excused" || status === "late"
+          ? "warning"
+          : "success";
+      showToast(`✓ ${stu.fullName} (${stu.studentCode}): ${label}`, toastType);
       // Update table without killing active camera
       if (!state.scannerActive) {
         render();
@@ -1568,7 +1744,7 @@
           <p class="page-subtitle">Cập nhật trực tiếp từ Firebase. Người xem không cần đăng nhập vẫn theo dõi được trạng thái có mặt / vắng.</p>
         </div>
         <div class="page-actions">
-          ${cls && students.length ? `<button class="btn btn-primary" id="btnExportExcel" type="button">↓ Xuất Excel (CSV)</button>` : ""}
+          ${cls && students.length ? `<button class="btn btn-primary" id="btnExportExcel" type="button">↓ Xuất Excel</button>` : ""}
         </div>
       </div>
 
@@ -1576,7 +1752,7 @@
 
       ${cls ? `
         <div class="info-banner">
-          Phiên đã chốt hiển thị trạng thái <strong>Có mặt</strong>, <strong>Đi muộn</strong> hoặc <strong>Vắng</strong>; phiên đang mở chưa chốt hiển thị <strong>Chưa chốt</strong> (hoặc trạng thái đã quét).
+          Phiên đã chốt hiển thị trạng thái <strong>Có mặt</strong>, <strong>Đi muộn</strong> hoặc <strong>Vắng</strong> (có phép / không phép); phiên đang mở chưa chốt hiển thị <strong>Chưa chốt</strong>.
         </div>
 
         <section class="card">
@@ -1600,32 +1776,69 @@
                       <div style="font-weight:500;text-transform:none;font-size:11px;">${formatDateVN(ses.date)} · ${esc(ses.shift || "Sáng")}</div>
                     </th>
                   `).join("")}
+                  <th style="text-align:center;">CÓ MẶT</th>
+                  <th style="text-align:center;">ĐI MUỘN</th>
+                  <th style="text-align:center;">VẮNG</th>
+                  <th>GHI CHÚ</th>
                 </tr>
               </thead>
               <tbody>
-                ${students.length ? students.map((stu, idx) => `
+                ${students.length ? students.map((stu, idx) => {
+                  let presentCount = 0;
+                  let lateCount = 0;
+                  let excusedCount = 0;
+                  let unexcusedCount = 0;
+
+                  const sessionCells = sessions.map(ses => {
+                    const rec = getAttendanceMap(cls.id, ses.id)[stu.id];
+                    let pill = `<span class="pill pill-muted">Chưa chốt</span>`;
+                    if (rec && rec.status === "present") {
+                      presentCount++;
+                      pill = `<span class="pill pill-green">Có mặt</span>`;
+                    } else if (rec && rec.status === "late") {
+                      lateCount++;
+                      pill = `<span class="pill pill-gold">Đi muộn</span>`;
+                    } else if (rec && rec.status === "absent_excused") {
+                      excusedCount++;
+                      pill = `<span class="pill pill-gold">Vắng (P)</span>`;
+                    } else if (rec && (rec.status === "absent_unexcused" || rec.status === "absent")) {
+                      unexcusedCount++;
+                      pill = `<span class="pill pill-red">Vắng (KP)</span>`;
+                    } else if (ses.status === "closed") {
+                      unexcusedCount++;
+                      pill = `<span class="pill pill-red">Vắng (KP)</span>`;
+                    }
+                    return `<td style="text-align:center;">${pill}</td>`;
+                  }).join("");
+
+                  const totalAbsent = excusedCount + unexcusedCount;
+                  const absentDetailParts = [];
+                  if (excusedCount > 0) absentDetailParts.push(`${excusedCount} có phép`);
+                  if (unexcusedCount > 0) absentDetailParts.push(`${unexcusedCount} không phép`);
+                  const absentText = totalAbsent > 0 ? `${totalAbsent} (${absentDetailParts.join(", ")})` : "0";
+
+                  return `
+                    <tr>
+                      <td>${idx + 1}</td>
+                      <td class="mono"><strong>${esc(stu.studentCode)}</strong></td>
+                      <td><strong>${esc(stu.fullName)}</strong></td>
+                      ${sessionCells}
+                      <td style="text-align:center;font-weight:700;color:var(--emerald);">${presentCount}</td>
+                      <td style="text-align:center;font-weight:700;color:var(--gold);">${lateCount}</td>
+                      <td style="text-align:center;white-space:nowrap;font-weight:600;color:${totalAbsent ? "var(--wrong)" : "var(--on-surface-muted)"};">${absentText}</td>
+                      <td>
+                        ${isLoggedIn() ? `
+                          <div style="display:flex;align-items:center;gap:6px;">
+                            <span style="font-size:12.5px;">${esc(stu.note || "—")}</span>
+                            <button class="btn btn-outline btn-xs btn-edit-note" data-sid="${esc(stu.id)}" type="button">Sửa</button>
+                          </div>
+                        ` : `<span>${esc(stu.note || "—")}</span>`}
+                      </td>
+                    </tr>
+                  `;
+                }).join("") : `
                   <tr>
-                    <td>${idx + 1}</td>
-                    <td class="mono"><strong>${esc(stu.studentCode)}</strong></td>
-                    <td><strong>${esc(stu.fullName)}</strong></td>
-                    ${sessions.map(ses => {
-                      const rec = getAttendanceMap(cls.id, ses.id)[stu.id];
-                      let pill = `<span class="pill pill-muted">Chưa chốt</span>`;
-                      if (rec && rec.status === "present") {
-                        pill = `<span class="pill pill-green">Có mặt</span>`;
-                      } else if (rec && rec.status === "late") {
-                        pill = `<span class="pill pill-gold">Đi muộn</span>`;
-                      } else if (rec && rec.status === "absent") {
-                        pill = `<span class="pill pill-red">Vắng</span>`;
-                      } else if (ses.status === "closed") {
-                        pill = `<span class="pill pill-red">Vắng</span>`;
-                      }
-                      return `<td style="text-align:center;">${pill}</td>`;
-                    }).join("")}
-                  </tr>
-                `).join("") : `
-                  <tr>
-                    <td colspan="${3 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${7 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có dữ liệu học sinh cho lớp này.
                     </td>
                   </tr>
@@ -1659,34 +1872,102 @@
 
     const btnExport = document.getElementById("btnExportExcel");
     if (btnExport) {
-      btnExport.onclick = () => exportReportCsv(cls);
+      btnExport.onclick = () => exportReportExcel(cls);
     }
+
+    document.querySelectorAll(".btn-edit-note").forEach(btn => {
+      btn.onclick = () => {
+        const stu = state.db.students[cls.id]?.[btn.dataset.sid];
+        if (!stu) return;
+        openModal(`
+          <div class="modal-head">
+            <h3 class="modal-title">Ghi chú: ${esc(stu.fullName)}</h3>
+            <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+          </div>
+          <form id="noteForm">
+            <div class="form-group">
+              <label class="form-label" for="stuNoteInput">Nội dung ghi chú</label>
+              <textarea class="input-control" id="stuNoteInput" rows="3" style="height:auto;padding:10px;" placeholder="Nhập ghi chú theo dõi...">${esc(stu.note || "")}</textarea>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+              <button class="btn btn-primary" type="submit">Lưu ghi chú</button>
+            </div>
+          </form>
+        `);
+        document.getElementById("btnCloseModal").onclick = closeModal;
+        document.getElementById("btnCancelModal").onclick = closeModal;
+        document.getElementById("noteForm").onsubmit = async (e) => {
+          e.preventDefault();
+          const updated = { ...stu, note: document.getElementById("stuNoteInput").value.trim() };
+          try {
+            await DB.saveStudent(cls.id, stu.id, updated);
+            state.db.students[cls.id][stu.id] = updated;
+            DB.writeCache(state.db);
+            closeModal();
+            showToast("Đã lưu ghi chú.", "success");
+            render();
+          } catch (err) {
+            showToast("Lỗi lưu ghi chú: " + err.message, "error");
+          }
+        };
+      };
+    });
   }
 
-  function exportReportCsv(cls) {
+  function exportReportExcel(cls) {
+    if (!window.XLSX) {
+      showToast("Thư viện Excel chưa tải xong, vui lòng thử lại.", "warning");
+      return;
+    }
     const students = getStudentsForClass(cls.id);
     const sessions = getSessionsForClass(cls.id);
-    const header = ["STT", "Ma HS", "Ho va ten", ...sessions.map(s => `${s.title} (${formatDateVN(s.date)})`)];
+    const header = [
+      "STT",
+      "Mã HS",
+      "Họ và tên",
+      ...sessions.map(s => `${s.title} (${formatDateVN(s.date)})`),
+      "Có mặt",
+      "Đi muộn",
+      "Vắng",
+      "Ghi chú"
+    ];
     const rows = students.map((stu, idx) => {
+      let presentCount = 0;
+      let lateCount = 0;
+      let excusedCount = 0;
+      let unexcusedCount = 0;
       const cols = sessions.map(ses => {
         const rec = getAttendanceMap(cls.id, ses.id)[stu.id];
-        if (rec?.status === "present") return "Có mặt";
-        if (rec?.status === "late") return "Đi muộn";
-        if (rec?.status === "absent" || ses.status === "closed") return "Vắng";
+        if (rec?.status === "present") {
+          presentCount++;
+          return "Có mặt";
+        }
+        if (rec?.status === "late") {
+          lateCount++;
+          return "Đi muộn";
+        }
+        if (rec?.status === "absent_excused") {
+          excusedCount++;
+          return "Vắng (có phép)";
+        }
+        if (rec?.status === "absent_unexcused" || rec?.status === "absent" || ses.status === "closed") {
+          unexcusedCount++;
+          return "Vắng (không phép)";
+        }
         return "Chưa chốt";
       });
-      return [idx + 1, stu.studentCode, stu.fullName, ...cols];
+      const totalAbsent = excusedCount + unexcusedCount;
+      const parts = [];
+      if (excusedCount > 0) parts.push(`${excusedCount} có phép`);
+      if (unexcusedCount > 0) parts.push(`${unexcusedCount} không phép`);
+      const absentText = totalAbsent > 0 ? `${totalAbsent} (${parts.join(", ")})` : "0";
+      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, absentText, stu.note || ""];
     });
-    const csv = [header, ...rows]
-      .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
-      .join("\r\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `BaoCao_DiemDanh_${cls.code}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const ws = window.XLSX.utils.aoa_to_sheet([header, ...rows]);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "BaoCaoDiemDanh");
+    window.XLSX.writeFile(wb, `BaoCao_DiemDanh_${cls.code || cls.id}.xlsx`);
   }
 
   // =========================================================
@@ -1701,7 +1982,7 @@
           <p class="page-subtitle">Admin tạo tài khoản và mật khẩu cho các phụ trách đi quét mã QR điểm danh.</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình Firebase</button>
+          <button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình</button>
           <button class="btn btn-outline" id="btnChangeAdminPass" type="button">Đổi mật khẩu Admin</button>
           <button class="btn btn-primary" id="btnCreateStaff" type="button">+ Tạo tài khoản phụ trách</button>
         </div>
@@ -1914,12 +2195,12 @@
   function openFirebaseSettingsModal() {
     openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Cấu hình Firebase Realtime Database</h3>
+        <h3 class="modal-title">Cấu hình</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <form id="fbConfigForm">
         <div class="form-group">
-          <label class="form-label" for="fbUrlInput">Firebase Database URL</label>
+          <label class="form-label" for="fbUrlInput">URL cơ sở dữ liệu</label>
           <input class="input-control" id="fbUrlInput" type="url" value="${esc(DB.getDbUrl())}" required />
         </div>
         <div class="modal-footer">
@@ -2000,10 +2281,12 @@
     render();
     syncFromFirebase(true);
 
-    // Live polling every 6 seconds when no modal is open and camera is idle
+    // Live polling every 6 seconds when no modal is open, camera is idle, and user is not typing
     pollTimer = setInterval(() => {
       const modalOpen = document.getElementById("modalRoot").innerHTML.trim() !== "";
-      if (!modalOpen && !state.scannerActive && document.visibilityState === "visible") {
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      if (!modalOpen && !isTyping && !state.scannerActive && document.visibilityState === "visible") {
         syncFromFirebase(true);
       }
     }, 6000);

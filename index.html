@@ -11,12 +11,18 @@
   <link rel="stylesheet" href="styles.css?v=1.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
 </head>
 <body data-theme="light">
   <div class="app-shell">
     <!-- Left Navigation Rail -->
     <aside class="nav-rail" aria-label="Điều hướng chính">
-      <div class="rail-brand" title="Hệ thống Điểm danh QR">ĐD</div>
+      <div class="rail-brand" title="Hệ thống Điểm danh QR">
+        <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M12 12h16v16H12V12zm24 0h16v16H36V12zM12 36h16v16H12V36zm24 0h8v8h-8v-8zm8 8h8v8h-8v-8z" fill="#FFFFFF"/>
+          <circle cx="50" cy="14" r="7" fill="#C99B3B"/>
+        </svg>
+      </div>
 
       <button class="nav-item auth-only-nav" data-nav="classes" type="button" style="display:none;">
         <span class="nav-item-pill">
@@ -80,9 +86,9 @@
             <span class="pill pill-role" id="roleBadge">Chỉ xem (Khách)</span>
           </div>
           <div class="topbar-right">
-            <div class="save-status" id="syncStatusBox" title="Trạng thái đồng bộ Firebase Realtime Database">
+            <div class="save-status" id="syncStatusBox" title="Trạng thái đồng bộ dữ liệu">
               <span class="save-dot" id="syncDot"></span>
-              <span id="syncStatusText">Đang kết nối Firebase...</span>
+              <span id="syncStatusText">Đang kết nối...</span>
             </div>
 
             <div class="user-chip" id="userChip" style="display:none;">
@@ -103,8 +109,8 @@
       <main class="page-container" id="mainContent"></main>
 
       <footer class="footer">
-        <span>Hệ thống Điểm danh QR cố định · Firebase Realtime Database</span>
-        <span>Chỉ Admin &amp; Phụ trách quét QR · Học sinh chỉ xem báo cáo</span>
+        <span>Hệ thống Điểm danh QR cố định</span>
+        <span>Phát triển bởi <strong>ITwithluv</strong></span>
       </footer>
     </div>
   </div>
