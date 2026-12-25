@@ -18,6 +18,11 @@
     manualSearch: "",
     scanStatusMode: "present", // present | late
     scannerActive: false,
+    cameraZoom: 1,
+    cameraZoomMin: 1,
+    cameraZoomMax: 4,
+    cameraZoomStep: 0.2,
+    cameraHardwareZoom: false,
     scheduleOpen: false,
     sessionListOpen: false,
     db: {
@@ -166,8 +171,33 @@
     return state.auth && state.auth.role === "admin";
   }
 
+  function canManageStaff() {
+    return isAdmin() || Boolean(state.auth && state.auth.role === "staff" && state.auth.canManageStaff);
+  }
+
   function isLoggedIn() {
     return Boolean(state.auth);
+  }
+
+  function generateStudentCode(classId, fullName = "") {
+    const existingCodes = new Set(
+      getStudentsForClass(classId).map(s => String(s.studentCode || "").toUpperCase())
+    );
+    const words = String(fullName || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/gi, "d")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const initials = words.slice(-2).map(w => w.charAt(0).toUpperCase()).join("") || "HS";
+    let seq = getStudentsForClass(classId).length + 1;
+    let candidate = `HS${initials}${String(seq).padStart(3, "0")}`;
+    while (existingCodes.has(candidate)) {
+      seq++;
+      candidate = `HS${initials}${String(seq).padStart(3, "0")}`;
+    }
+    return candidate;
   }
 
   // =========================================================
@@ -184,6 +214,8 @@
         if (!acc || acc.active === false) {
           logout(false);
           showToast("Tài khoản phụ trách đã bị khóa hoặc xóa.", "error");
+        } else {
+          state.auth.canManageStaff = Boolean(acc.canManageStaff);
         }
       }
       setSyncStatus("online", "Đã đồng bộ");
@@ -270,7 +302,8 @@
     saveSession({
       username: staff.username,
       fullName: staff.fullName || staff.username,
-      role: "staff"
+      role: "staff",
+      canManageStaff: Boolean(staff.canManageStaff)
     });
     state.view = "sessions";
     closeModal();
@@ -296,6 +329,7 @@
   function updateChrome() {
     const logged = isLoggedIn();
     const admin = isAdmin();
+    const manageStaff = canManageStaff();
 
     document.querySelectorAll(".auth-only-nav").forEach(el => {
       el.style.display = logged ? "" : "none";
@@ -303,9 +337,12 @@
     document.querySelectorAll(".admin-only-nav").forEach(el => {
       el.style.display = admin ? "" : "none";
     });
+    document.querySelectorAll(".staff-manage-nav").forEach(el => {
+      el.style.display = manageStaff ? "" : "none";
+    });
 
     if (!logged && state.view !== "reports") state.view = "reports";
-    if (!admin && state.view === "accounts") state.view = "reports";
+    if (!manageStaff && state.view === "accounts") state.view = "reports";
 
     document.querySelectorAll("[data-nav]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.nav === state.view);
@@ -338,8 +375,8 @@
       openLoginModal();
       return;
     }
-    if (!isAdmin() && viewName === "accounts") {
-      showToast("Chỉ Admin mới có quyền quản lý tài khoản.", "error");
+    if (!canManageStaff() && viewName === "accounts") {
+      showToast("Bạn không có quyền quản lý tài khoản.", "error");
       return;
     }
     state.view = viewName;
@@ -729,7 +766,16 @@
           <p class="page-subtitle">Quản lý danh sách và mã QR cố định duy nhất của từng học sinh (dùng để phụ trách quét điểm danh).</p>
         </div>
         <div class="page-actions">
-          ${cls && allStudents.length ? `<button class="btn btn-outline" id="btnPrintAllQr" type="button">In thẻ QR cả lớp</button>` : ""}
+          ${cls && allStudents.length ? `
+            <div class="dropdown-wrap" id="qrClassDropdown">
+              <button class="btn btn-outline" id="btnQrClassToggle" type="button">QR cả lớp ▾</button>
+              <div class="dropdown-menu" id="qrClassMenu">
+                <button class="dropdown-item" id="btnDownloadQrPdf" type="button">↓ Tải thẻ QR cả lớp (.pdf)</button>
+                <button class="dropdown-item" id="btnDownloadQrImage" type="button">↓ Tải thẻ QR cả lớp (Ảnh)</button>
+                <button class="dropdown-item" id="btnPrintAllQr" type="button">🖨 In thẻ QR cả lớp</button>
+              </div>
+            </div>
+          ` : ""}
           ${cls && isAdmin() ? `
             <div class="dropdown-wrap" id="importExportDropdown">
               <button class="btn btn-outline" id="btnImportExportToggle" type="button">Nhập và xuất danh sách ▾</button>
@@ -875,8 +921,39 @@
       };
     }
 
+    const btnQrToggle = document.getElementById("btnQrClassToggle");
+    const qrMenu = document.getElementById("qrClassMenu");
+    if (btnQrToggle && qrMenu) {
+      btnQrToggle.onclick = (e) => {
+        e.stopPropagation();
+        qrMenu.classList.toggle("open");
+      };
+      document.addEventListener("click", () => qrMenu.classList.remove("open"), { once: true });
+    }
+
+    const btnQrPdf = document.getElementById("btnDownloadQrPdf");
+    if (btnQrPdf) {
+      btnQrPdf.onclick = () => {
+        qrMenu?.classList.remove("open");
+        downloadAllQrPdf(cls);
+      };
+    }
+
+    const btnQrImg = document.getElementById("btnDownloadQrImage");
+    if (btnQrImg) {
+      btnQrImg.onclick = () => {
+        qrMenu?.classList.remove("open");
+        downloadAllQrImage(cls);
+      };
+    }
+
     const btnPrintAll = document.getElementById("btnPrintAllQr");
-    if (btnPrintAll) btnPrintAll.onclick = () => printAllQrCards(cls);
+    if (btnPrintAll) {
+      btnPrintAll.onclick = () => {
+        qrMenu?.classList.remove("open");
+        printAllQrCards(cls);
+      };
+    }
 
     document.querySelectorAll(".btn-view-qr").forEach(btn => {
       btn.onclick = () => {
@@ -937,8 +1014,8 @@
       <form id="studentForm">
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="form-label" for="stuCode">Mã học sinh *</label>
-            <input class="input-control" id="stuCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Ví dụ: HS001" required />
+            <label class="form-label" for="stuCode">Mã học sinh</label>
+            <input class="input-control" id="stuCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Để trống sẽ tự động tạo mã" />
           </div>
           <div class="form-group">
             <label class="form-label" for="stuClass">Lớp / Tổ</label>
@@ -964,11 +1041,15 @@
     document.getElementById("studentForm").onsubmit = async (e) => {
       e.preventDefault();
       const id = existing ? existing.id : uid("stu");
-      const studentCode = document.getElementById("stuCode").value.trim();
+      const fullName = document.getElementById("stuName").value.trim();
+      let studentCode = document.getElementById("stuCode").value.trim();
+      if (!studentCode) {
+        studentCode = generateStudentCode(classId, fullName);
+      }
       const payload = {
         id,
         studentCode,
-        fullName: document.getElementById("stuName").value.trim(),
+        fullName,
         studentClass: document.getElementById("stuClass").value.trim(),
         phone: document.getElementById("stuPhone").value.trim(),
         qrToken: existing?.qrToken || generateQrToken(studentCode),
@@ -1161,6 +1242,148 @@
     printQrStudents(cls, list);
   }
 
+  function renderQrToCanvas(text, size = 200) {
+    return new Promise((resolve) => {
+      const host = document.createElement("div");
+      host.style.position = "fixed";
+      host.style.left = "-9999px";
+      document.body.appendChild(host);
+      new window.QRCode(host, {
+        text,
+        width: size,
+        height: size,
+        colorDark: "#000000",
+        colorLight: "#FFFFFF",
+        correctLevel: window.QRCode.CorrectLevel.M
+      });
+      setTimeout(() => {
+        const canvas = host.querySelector("canvas");
+        const img = host.querySelector("img");
+        let dataUrl = "";
+        if (canvas) {
+          dataUrl = canvas.toDataURL("image/png");
+        } else if (img && img.src) {
+          dataUrl = img.src;
+        }
+        host.remove();
+        resolve(dataUrl);
+      }, 40);
+    });
+  }
+
+  function drawQrCardOnCanvas(cls, stu, qrImg, w = 360, h = 420) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#DCE2DC";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+
+    ctx.fillStyle = "#1B4D3E";
+    ctx.font = "bold 16px 'Be Vietnam Pro', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String(cls.code || cls.name).slice(0, 28), w / 2, 36);
+
+    ctx.fillStyle = "#191C1A";
+    ctx.font = "bold 20px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText(String(stu.fullName).slice(0, 26), w / 2, 68);
+
+    ctx.fillStyle = "#55605A";
+    ctx.font = "15px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText(`${stu.studentCode}${stu.studentClass ? " · " + stu.studentClass : ""}`, w / 2, 94);
+
+    if (qrImg) {
+      ctx.drawImage(qrImg, (w - 230) / 2, 112, 230, 230);
+    }
+
+    ctx.fillStyle = "#1B4D3E";
+    ctx.font = "bold 15px monospace";
+    ctx.fillText(stu.qrToken, w / 2, 375);
+    return c;
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  async function downloadAllQrImage(cls) {
+    const list = getStudentsForClass(cls.id);
+    if (!list.length || !window.QRCode) return;
+    showToast("Đang tạo ảnh thẻ QR cả lớp...", "success");
+    const cols = 3;
+    const cardW = 360;
+    const cardH = 420;
+    const gap = 20;
+    const rows = Math.ceil(list.length / cols);
+    const master = document.createElement("canvas");
+    master.width = cols * cardW + (cols + 1) * gap;
+    master.height = rows * cardH + (rows + 1) * gap;
+    const ctx = master.getContext("2d");
+    ctx.fillStyle = "#F4F5F0";
+    ctx.fillRect(0, 0, master.width, master.height);
+
+    for (let i = 0; i < list.length; i++) {
+      const stu = list[i];
+      const qrData = await renderQrToCanvas(stu.qrToken, 230);
+      const img = qrData ? await loadImage(qrData) : null;
+      const cardCanvas = drawQrCardOnCanvas(cls, stu, img, cardW, cardH);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      ctx.drawImage(cardCanvas, gap + col * (cardW + gap), gap + row * (cardH + gap));
+    }
+
+    const a = document.createElement("a");
+    a.href = master.toDataURL("image/png");
+    a.download = `The_QR_Ca_Lop_${cls.code || cls.id}.png`;
+    a.click();
+  }
+
+  async function downloadAllQrPdf(cls) {
+    const list = getStudentsForClass(cls.id);
+    if (!list.length || !window.QRCode || !window.jspdf) {
+      showToast("Thư viện PDF chưa sẵn sàng, vui lòng thử lại.", "warning");
+      return;
+    }
+    showToast("Đang xuất PDF thẻ QR cả lớp...", "success");
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const cols = 3;
+    const rowsPerPage = 3;
+    const marginX = 10;
+    const marginY = 12;
+    const cardW = 60;
+    const cardH = 84;
+    const gapX = 5;
+    const gapY = 6;
+
+    for (let i = 0; i < list.length; i++) {
+      if (i > 0 && i % (cols * rowsPerPage) === 0) {
+        doc.addPage();
+      }
+      const posInPage = i % (cols * rowsPerPage);
+      const col = posInPage % cols;
+      const row = Math.floor(posInPage / cols);
+      const x = marginX + col * (cardW + gapX);
+      const y = marginY + row * (cardH + gapY);
+
+      const stu = list[i];
+      const qrData = await renderQrToCanvas(stu.qrToken, 240);
+      const img = qrData ? await loadImage(qrData) : null;
+      const cardCanvas = drawQrCardOnCanvas(cls, stu, img, 360, 420);
+      doc.addImage(cardCanvas.toDataURL("image/png"), "PNG", x, y, cardW, cardH);
+    }
+
+    doc.save(`The_QR_Ca_Lop_${cls.code || cls.id}.pdf`);
+  }
+
   function printQrStudents(cls, list) {
     const printArea = document.getElementById("printArea");
     printArea.innerHTML = "";
@@ -1281,6 +1504,15 @@
                 ` : ""}
               </div>
 
+              ${state.scannerActive ? `
+                <div class="camera-zoom-bar" id="cameraZoomBar">
+                  <button class="btn btn-outline btn-xs" id="btnZoomOut" type="button" title="Thu nhỏ">−</button>
+                  <input class="zoom-slider" id="cameraZoomSlider" type="range" min="${state.cameraZoomMin}" max="${state.cameraZoomMax}" step="${state.cameraZoomStep}" value="${state.cameraZoom}" />
+                  <button class="btn btn-outline btn-xs" id="btnZoomIn" type="button" title="Phóng to">+</button>
+                  <span class="mono" id="cameraZoomLabel" style="font-size:12px;font-weight:700;min-width:36px;">${Number(state.cameraZoom).toFixed(1)}x</span>
+                </div>
+              ` : ""}
+
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <button class="btn btn-primary" id="btnToggleCamera" type="button" ${activeSession.status !== "open" ? "disabled" : ""}>
                   ${state.scannerActive ? "Tắt Camera" : "Bật Camera quét QR"}
@@ -1303,96 +1535,81 @@
               </div>
 
               <div class="manual-checkin-box">
-                <h3 class="manual-checkin-title">Điểm danh thủ công / Nhập tên, mã HS hoặc mã QR</h3>
+                <h3 class="manual-checkin-title">Tìm &amp; Điểm danh thủ công</h3>
                 <p class="manual-checkin-sub">
-                  Nhập <strong>Tên học sinh</strong>, <strong>Mã học sinh</strong> hoặc <strong>Mã QR</strong> để tìm nhanh và xác nhận trạng thái cho <strong>${esc(activeSession.title)}</strong>.
+                  Nhập <strong>Tên học sinh</strong>, <strong>Mã học sinh</strong> hoặc <strong>Mã QR</strong> để lọc danh sách bên dưới và bấm trạng thái cho <strong>${esc(activeSession.title)}</strong>.
                 </p>
                 <form class="manual-input-row" id="manualCheckinForm">
-                  <input class="input-control" id="manualCodeInput" type="search" value="${esc(state.manualSearch)}" placeholder="Nhập tên học sinh, mã HS hoặc mã QR..." ${activeSession.status !== "open" ? "disabled" : ""} />
+                  <input class="input-control" id="manualCodeInput" type="search" value="${esc(state.manualSearch)}" placeholder="Tìm theo tên học sinh, mã HS hoặc mã QR..." ${activeSession.status !== "open" ? "disabled" : ""} />
                   <button class="btn btn-primary" type="submit" ${activeSession.status !== "open" ? "disabled" : ""}>Xác nhận có mặt</button>
                 </form>
-                ${(() => {
-                  const mq = state.manualSearch.trim().toLowerCase();
-                  if (!mq || activeSession.status !== "open") return "";
-                  const matched = students.filter(s =>
-                    String(s.fullName).toLowerCase().includes(mq) ||
-                    String(s.studentCode).toLowerCase().includes(mq) ||
-                    String(s.qrToken).toLowerCase().includes(mq)
-                  ).slice(0, 6);
-                  if (!matched.length) {
-                    return `<div style="margin-top:10px;font-size:12.5px;color:var(--wrong);">Không tìm thấy học sinh phù hợp với "${esc(state.manualSearch)}".</div>`;
-                  }
-                  return `
-                    <div class="manual-results-list">
-                      ${matched.map(m => `
-                        <div class="manual-result-item">
-                          <div>
-                            <strong>${esc(m.fullName)}</strong>
-                            <span class="mono" style="font-size:12px;color:var(--on-surface-muted);margin-left:6px;">${esc(m.studentCode)}</span>
-                          </div>
-                          <div class="action-btn-group">
-                            <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="present" type="button">Có mặt</button>
-                            <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="late" type="button">Đi muộn</button>
-                            <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="absent_excused" type="button">Vắng (có phép)</button>
-                            <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(m.id)}" data-status="absent_unexcused" type="button">Vắng (không phép)</button>
-                          </div>
-                        </div>
-                      `).join("")}
-                    </div>
-                  `;
-                })()}
               </div>
 
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>HỌC SINH</th>
-                      <th>MÃ HS</th>
-                      <th>NGƯỜI ĐIỂM DANH</th>
-                      <th>TRẠNG THÁI</th>
-                      <th>NHẬT KÝ</th>
-                      <th>THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${students.length ? students.map(stu => {
-                      const rec = attMap[stu.id];
-                      const st = rec ? rec.status : "unmarked";
-                      const badge = st === "present"
-                        ? `<span class="pill pill-green">Có mặt</span>`
-                        : st === "late"
-                          ? `<span class="pill pill-gold">Đi muộn</span>`
-                          : st === "absent_excused"
-                            ? `<span class="pill pill-gold">Vắng (có phép)</span>`
-                            : (st === "absent_unexcused" || st === "absent")
-                              ? `<span class="pill pill-red">Vắng (không phép)</span>`
-                              : `<span class="pill pill-muted">Chưa quét</span>`;
-                      return `
+              ${(() => {
+                const mq = state.manualSearch.trim().toLowerCase();
+                const shownStudents = mq
+                  ? students.filter(s =>
+                      String(s.fullName).toLowerCase().includes(mq) ||
+                      String(s.studentCode).toLowerCase().includes(mq) ||
+                      String(s.qrToken).toLowerCase().includes(mq)
+                    )
+                  : students;
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:12.5px;color:var(--on-surface-muted);">
+                    <span>Hiển thị ${shownStudents.length}/${students.length} học sinh</span>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
                         <tr>
-                          <td><strong>${esc(stu.fullName)}</strong></td>
-                          <td class="mono">${esc(stu.studentCode)}</td>
-                          <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
-                          <td>${badge}</td>
-                          <td class="mono" style="font-size:12px;color:var(--on-surface-muted);white-space:nowrap;">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</td>
-                          <td>
-                            ${activeSession.status === "open" ? `
-                              <div class="action-btn-group">
-                                <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="present" type="button">Có mặt</button>
-                                <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="late" type="button">Đi muộn</button>
-                                <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_excused" type="button">Vắng (có phép)</button>
-                                <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_unexcused" type="button">Vắng (không phép)</button>
-                              </div>
-                            ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Đã chốt</span>`}
-                          </td>
+                          <th>HỌC SINH</th>
+                          <th>MÃ HS</th>
+                          <th>NGƯỜI ĐIỂM DANH</th>
+                          <th>TRẠNG THÁI</th>
+                          <th>NHẬT KÝ</th>
+                          <th>THAO TÁC</th>
                         </tr>
-                      `;
-                    }).join("") : `
-                      <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Lớp chưa có học sinh.</td></tr>
-                    `}
-                  </tbody>
-                </table>
-              </div>
+                      </thead>
+                      <tbody>
+                        ${shownStudents.length ? shownStudents.map(stu => {
+                          const rec = attMap[stu.id];
+                          const st = rec ? rec.status : "unmarked";
+                          const badge = st === "present"
+                            ? `<span class="pill pill-green">Có mặt</span>`
+                            : st === "late"
+                              ? `<span class="pill pill-gold">Đi muộn</span>`
+                              : st === "absent_excused"
+                                ? `<span class="pill pill-gold">Vắng (P)</span>`
+                                : (st === "absent_unexcused" || st === "absent")
+                                  ? `<span class="pill pill-red">Vắng (KP)</span>`
+                                  : `<span class="pill pill-muted">Chưa quét</span>`;
+                          return `
+                            <tr>
+                              <td><strong>${esc(stu.fullName)}</strong></td>
+                              <td class="mono">${esc(stu.studentCode)}</td>
+                              <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
+                              <td>${badge}</td>
+                              <td class="mono" style="font-size:12px;color:var(--on-surface-muted);white-space:nowrap;">${rec?.scannedAt ? formatTime(rec.scannedAt) : "—"}</td>
+                              <td>
+                                ${activeSession.status === "open" ? `
+                                  <div class="action-btn-group">
+                                    <button class="btn btn-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="present" type="button">Có mặt</button>
+                                    <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="late" type="button">Đi muộn</button>
+                                    <button class="btn btn-warning-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_excused" type="button">Vắng (P)</button>
+                                    <button class="btn btn-danger-outline btn-xs btn-mark-row" data-sid="${esc(stu.id)}" data-status="absent_unexcused" type="button">Vắng (KP)</button>
+                                  </div>
+                                ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Đã chốt</span>`}
+                              </td>
+                            </tr>
+                          `;
+                        }).join("") : `
+                          <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Không tìm thấy học sinh phù hợp.</td></tr>
+                        `}
+                      </tbody>
+                    </table>
+                  </div>
+                `;
+              })()}
             </section>
           </div>
         ` : `
@@ -1491,6 +1708,19 @@
       };
     }
 
+    const btnZoomOut = document.getElementById("btnZoomOut");
+    const btnZoomIn = document.getElementById("btnZoomIn");
+    const zoomSlider = document.getElementById("cameraZoomSlider");
+    if (btnZoomOut) {
+      btnZoomOut.onclick = () => applyCameraZoom(state.cameraZoom - state.cameraZoomStep);
+    }
+    if (btnZoomIn) {
+      btnZoomIn.onclick = () => applyCameraZoom(state.cameraZoom + state.cameraZoomStep);
+    }
+    if (zoomSlider) {
+      zoomSlider.oninput = () => applyCameraZoom(parseFloat(zoomSlider.value));
+    }
+
     const fileInput = document.getElementById("qrImageFileInput");
     if (fileInput) {
       fileInput.onchange = async (e) => {
@@ -1559,23 +1789,98 @@
       return;
     }
     state.scannerActive = true;
+    state.cameraZoom = 1;
+    state.cameraZoomMin = 1;
+    state.cameraZoomMax = 4;
+    state.cameraZoomStep = 0.2;
+    state.cameraHardwareZoom = false;
     render();
     try {
       html5QrInstance = new window.Html5Qrcode("qrReaderBox");
+      let cameraSource = { facingMode: "environment" };
+      try {
+        const cams = await window.Html5Qrcode.getCameras();
+        if (cams && cams.length) {
+          const backCams = cams.filter(c => /back|rear|environment|sau/i.test(c.label));
+          const mainBack = backCams.find(c => !/wide|ultra|macro|tele|depth|0\.5/i.test(c.label)) || backCams[0];
+          if (mainBack) {
+            cameraSource = mainBack.id;
+          } else if (cams.length > 1) {
+            cameraSource = cams[cams.length - 1].id;
+          }
+        }
+      } catch {
+        // fallback to facingMode: environment
+      }
       await html5QrInstance.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
+        cameraSource,
+        {
+          fps: 12,
+          qrbox: { width: 230, height: 230 },
+          videoConstraints: {
+            facingMode: "environment",
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          }
+        },
         (decodedText) => {
           processScannedToken(cls, activeSession, decodedText, "qr");
         },
         () => {}
       );
+      setTimeout(detectCameraZoomCapabilities, 400);
     } catch (err) {
       state.scannerActive = false;
       html5QrInstance = null;
       showToast("Không mở được camera (hãy cấp quyền camera hoặc dùng HTTPS).", "error");
       render();
     }
+  }
+
+  function detectCameraZoomCapabilities() {
+    const video = document.querySelector("#qrReaderBox video");
+    const stream = video && video.srcObject;
+    const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return;
+    const caps = track.getCapabilities();
+    if (caps && caps.zoom) {
+      state.cameraHardwareZoom = true;
+      state.cameraZoomMin = caps.zoom.min || 1;
+      state.cameraZoomMax = Math.min(caps.zoom.max || 5, 8);
+      state.cameraZoomStep = caps.zoom.step || 0.1;
+      state.cameraZoom = caps.zoom.min || 1;
+      const slider = document.getElementById("cameraZoomSlider");
+      if (slider) {
+        slider.min = state.cameraZoomMin;
+        slider.max = state.cameraZoomMax;
+        slider.step = state.cameraZoomStep;
+        slider.value = state.cameraZoom;
+      }
+    }
+  }
+
+  async function applyCameraZoom(nextZoom) {
+    const clamped = Math.max(state.cameraZoomMin, Math.min(state.cameraZoomMax, Number(nextZoom) || 1));
+    state.cameraZoom = Math.round(clamped * 10) / 10;
+    const slider = document.getElementById("cameraZoomSlider");
+    const label = document.getElementById("cameraZoomLabel");
+    if (slider) slider.value = state.cameraZoom;
+    if (label) label.textContent = `${state.cameraZoom.toFixed(1)}x`;
+
+    const video = document.querySelector("#qrReaderBox video");
+    if (!video) return;
+    const stream = video.srcObject;
+    const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (state.cameraHardwareZoom && track && track.applyConstraints) {
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: state.cameraZoom }] });
+        return;
+      } catch {
+        // fallback to CSS zoom
+      }
+    }
+    video.style.transform = `scale(${state.cameraZoom})`;
+    video.style.transformOrigin = "center center";
   }
 
   function stopQrScanner() {
@@ -1635,8 +1940,8 @@
         : status === "late"
           ? "Đi muộn"
           : status === "absent_excused"
-            ? "Vắng (có phép)"
-            : "Vắng (không phép)";
+            ? "Vắng (P)"
+            : "Vắng (KP)";
       const toastType = (status === "absent_unexcused" || status === "absent")
         ? "warning"
         : status === "absent_excused" || status === "late"
@@ -1767,19 +2072,23 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>STT</th>
-                  <th>MÃ HS</th>
-                  <th>HỌ VÀ TÊN</th>
+                  <th rowspan="2">STT</th>
+                  <th rowspan="2">MÃ HS</th>
+                  <th rowspan="2">HỌ VÀ TÊN</th>
                   ${sessions.map(ses => `
-                    <th style="text-align:center;">
+                    <th rowspan="2" style="text-align:center;">
                       <div>${esc(ses.title)}</div>
                       <div style="font-weight:500;text-transform:none;font-size:11px;">${formatDateVN(ses.date)} · ${esc(ses.shift || "Sáng")}</div>
                     </th>
                   `).join("")}
-                  <th style="text-align:center;">CÓ MẶT</th>
-                  <th style="text-align:center;">ĐI MUỘN</th>
-                  <th style="text-align:center;">VẮNG</th>
-                  <th>GHI CHÚ</th>
+                  <th rowspan="2" style="text-align:center;">CÓ MẶT</th>
+                  <th rowspan="2" style="text-align:center;">ĐI MUỘN</th>
+                  <th colspan="2" style="text-align:center;border-bottom:1px solid var(--outline);">VẮNG</th>
+                  <th rowspan="2">GHI CHÚ</th>
+                </tr>
+                <tr>
+                  <th style="text-align:center;">Phép</th>
+                  <th style="text-align:center;">Không phép</th>
                 </tr>
               </thead>
               <tbody>
@@ -1811,12 +2120,6 @@
                     return `<td style="text-align:center;">${pill}</td>`;
                   }).join("");
 
-                  const totalAbsent = excusedCount + unexcusedCount;
-                  const absentDetailParts = [];
-                  if (excusedCount > 0) absentDetailParts.push(`${excusedCount} có phép`);
-                  if (unexcusedCount > 0) absentDetailParts.push(`${unexcusedCount} không phép`);
-                  const absentText = totalAbsent > 0 ? `${totalAbsent} (${absentDetailParts.join(", ")})` : "0";
-
                   return `
                     <tr>
                       <td>${idx + 1}</td>
@@ -1825,7 +2128,8 @@
                       ${sessionCells}
                       <td style="text-align:center;font-weight:700;color:var(--emerald);">${presentCount}</td>
                       <td style="text-align:center;font-weight:700;color:var(--gold);">${lateCount}</td>
-                      <td style="text-align:center;white-space:nowrap;font-weight:600;color:${totalAbsent ? "var(--wrong)" : "var(--on-surface-muted)"};">${absentText}</td>
+                      <td style="text-align:center;font-weight:700;color:${excusedCount ? "var(--gold)" : "var(--on-surface-muted)"};">${excusedCount}</td>
+                      <td style="text-align:center;font-weight:700;color:${unexcusedCount ? "var(--wrong)" : "var(--on-surface-muted)"};">${unexcusedCount}</td>
                       <td>
                         ${isLoggedIn() ? `
                           <div style="display:flex;align-items:center;gap:6px;">
@@ -1838,7 +2142,7 @@
                   `;
                 }).join("") : `
                   <tr>
-                    <td colspan="${7 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${8 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có dữ liệu học sinh cho lớp này.
                     </td>
                   </tr>
@@ -1929,7 +2233,8 @@
       ...sessions.map(s => `${s.title} (${formatDateVN(s.date)})`),
       "Có mặt",
       "Đi muộn",
-      "Vắng",
+      "Vắng (Phép)",
+      "Vắng (Không phép)",
       "Ghi chú"
     ];
     const rows = students.map((stu, idx) => {
@@ -1949,20 +2254,15 @@
         }
         if (rec?.status === "absent_excused") {
           excusedCount++;
-          return "Vắng (có phép)";
+          return "Vắng (P)";
         }
         if (rec?.status === "absent_unexcused" || rec?.status === "absent" || ses.status === "closed") {
           unexcusedCount++;
-          return "Vắng (không phép)";
+          return "Vắng (KP)";
         }
         return "Chưa chốt";
       });
-      const totalAbsent = excusedCount + unexcusedCount;
-      const parts = [];
-      if (excusedCount > 0) parts.push(`${excusedCount} có phép`);
-      if (unexcusedCount > 0) parts.push(`${unexcusedCount} không phép`);
-      const absentText = totalAbsent > 0 ? `${totalAbsent} (${parts.join(", ")})` : "0";
-      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, absentText, stu.note || ""];
+      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, excusedCount, unexcusedCount, stu.note || ""];
     });
     const ws = window.XLSX.utils.aoa_to_sheet([header, ...rows]);
     const wb = window.XLSX.utils.book_new();
@@ -1979,11 +2279,11 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Tài khoản phụ trách</h1>
-          <p class="page-subtitle">Admin tạo tài khoản và mật khẩu cho các phụ trách đi quét mã QR điểm danh.</p>
+          <p class="page-subtitle">${isAdmin() ? "Admin tạo tài khoản, mật khẩu và phân quyền cho các phụ trách." : "Bạn được cấp quyền tạo tài khoản phụ trách mới."}</p>
         </div>
         <div class="page-actions">
-          <button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình</button>
-          <button class="btn btn-outline" id="btnChangeAdminPass" type="button">Đổi mật khẩu Admin</button>
+          ${isAdmin() ? `<button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình</button>` : ""}
+          ${isAdmin() ? `<button class="btn btn-outline" id="btnChangeAdminPass" type="button">Đổi mật khẩu Admin</button>` : ""}
           <button class="btn btn-primary" id="btnCreateStaff" type="button">+ Tạo tài khoản phụ trách</button>
         </div>
       </div>
@@ -2003,8 +2303,9 @@
                 <th>STT</th>
                 <th>TÊN ĐĂNG NHẬP</th>
                 <th>HỌ VÀ TÊN</th>
+                <th>QUYỀN TẠO PHỤ TRÁCH</th>
                 <th>TRẠNG THÁI</th>
-                <th>THAO TÁC</th>
+                ${isAdmin() ? `<th>THAO TÁC</th>` : ""}
               </tr>
             </thead>
             <tbody>
@@ -2014,23 +2315,30 @@
                   <td class="mono"><strong>${esc(acc.username)}</strong></td>
                   <td>${esc(acc.fullName || acc.username)}</td>
                   <td>
+                    <span class="pill ${acc.canManageStaff ? "pill-role" : "pill-muted"}">
+                      ${acc.canManageStaff ? "Được phép" : "Không"}
+                    </span>
+                  </td>
+                  <td>
                     <span class="pill ${acc.active !== false ? "pill-green" : "pill-red"}">
                       ${acc.active !== false ? "Đang hoạt động" : "Đang khóa"}
                     </span>
                   </td>
-                  <td>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Đổi mật khẩu</button>
-                      <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
-                        ${acc.active !== false ? "Khóa" : "Mở khóa"}
-                      </button>
-                      <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
-                    </div>
-                  </td>
+                  ${isAdmin() ? `
+                    <td>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
+                        <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
+                          ${acc.active !== false ? "Khóa" : "Mở khóa"}
+                        </button>
+                        <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
+                      </div>
+                    </td>
+                  ` : ""}
                 </tr>
               `).join("") : `
                 <tr>
-                  <td colspan="5" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                  <td colspan="${isAdmin() ? 6 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                     Chưa có tài khoản phụ trách nào. Bấm <strong>+ Tạo tài khoản phụ trách</strong> để cấp tài khoản mới.
                   </td>
                 </tr>
@@ -2044,8 +2352,10 @@
 
   function bindAccountsView() {
     document.getElementById("btnCreateStaff").onclick = () => openStaffModal();
-    document.getElementById("btnChangeAdminPass").onclick = () => openChangeAdminPassModal();
-    document.getElementById("btnFirebaseSettings").onclick = () => openFirebaseSettingsModal();
+    const btnPass = document.getElementById("btnChangeAdminPass");
+    if (btnPass) btnPass.onclick = () => openChangeAdminPassModal();
+    const btnCfg = document.getElementById("btnFirebaseSettings");
+    if (btnCfg) btnCfg.onclick = () => openFirebaseSettingsModal();
 
     document.querySelectorAll(".btn-reset-staff-pass").forEach(btn => {
       btn.onclick = () => {
@@ -2105,9 +2415,17 @@
           <input class="input-control" id="staffFullName" type="text" value="${esc(existing?.fullName || "")}" placeholder="Ví dụ: Thầy Nguyễn Văn B" required />
         </div>
         <div class="form-group">
-          <label class="form-label" for="staffPass">${existing ? "Mật khẩu mới *" : "Mật khẩu *"}</label>
-          <input class="input-control" id="staffPass" type="text" placeholder="Nhập mật khẩu (tối thiểu 4 ký tự)" required minlength="4" />
+          <label class="form-label" for="staffPass">${existing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu *"}</label>
+          <input class="input-control" id="staffPass" type="text" placeholder="Nhập mật khẩu (tối thiểu 4 ký tự)" ${existing ? "" : "required"} minlength="4" />
         </div>
+        ${isAdmin() ? `
+          <div class="form-group">
+            <label class="checkbox-row" for="staffCanManage">
+              <input id="staffCanManage" type="checkbox" ${existing?.canManageStaff ? "checked" : ""} />
+              <span>Cho phép tài khoản này tạo tài khoản phụ trách</span>
+            </label>
+          </div>
+        ` : ""}
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
           <button class="btn btn-primary" type="submit">${existing ? "Cập nhật" : "Tạo tài khoản"}</button>
@@ -2122,6 +2440,8 @@
       const username = existing ? existing.username : sanitizeUsername(document.getElementById("staffUsername").value);
       const fullName = document.getElementById("staffFullName").value.trim();
       const pass = document.getElementById("staffPass").value;
+      const canManageEl = document.getElementById("staffCanManage");
+      const canManageStaffFlag = isAdmin() ? Boolean(canManageEl && canManageEl.checked) : false;
       if (!username || username === ADMIN_USER) {
         errEl.textContent = "Tên đăng nhập không hợp lệ.";
         errEl.style.display = "block";
@@ -2132,15 +2452,16 @@
         errEl.style.display = "block";
         return;
       }
-      const passwordHash = await DB.hashPassword(pass);
+      const passwordHash = pass ? await DB.hashPassword(pass) : existing.passwordHash;
       const payload = {
         username,
         fullName,
         passwordHash,
         role: "staff",
+        canManageStaff: canManageStaffFlag,
         active: existing ? existing.active !== false : true,
         createdAt: existing?.createdAt || Date.now(),
-        createdBy: ADMIN_USER
+        createdBy: state.auth?.username || ADMIN_USER
       };
       try {
         await DB.saveStaffAccount(username, payload);
@@ -2237,7 +2558,7 @@
     } else if (state.view === "sessions" && isLoggedIn()) {
       main.innerHTML = renderSessionsView();
       bindSessionsView();
-    } else if (state.view === "accounts" && isAdmin()) {
+    } else if (state.view === "accounts" && canManageStaff()) {
       main.innerHTML = renderAccountsView();
       bindAccountsView();
     } else {
