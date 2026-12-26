@@ -148,9 +148,20 @@
     return state.db.classes[state.selectedClassId];
   }
 
+  function getLastName(fullName) {
+    const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : "";
+  }
+
   function getStudentsForClass(classId) {
     const map = (state.db.students && state.db.students[classId]) || {};
-    return Object.values(map).sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || ""), "vi"));
+    return Object.values(map).sort((a, b) => {
+      const aFull = String(a.fullName || "").trim();
+      const bFull = String(b.fullName || "").trim();
+      const cmpLast = getLastName(aFull).localeCompare(getLastName(bFull), "vi", { sensitivity: "base" });
+      if (cmpLast !== 0) return cmpLast;
+      return aFull.localeCompare(bFull, "vi", { sensitivity: "base" });
+    });
   }
 
   function getSessionsForClass(classId) {
