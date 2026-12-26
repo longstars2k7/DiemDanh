@@ -58,10 +58,17 @@
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
-  function generateQrToken(studentCode = "") {
-    const clean = String(studentCode).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "HS";
+  function generateQrToken(fullName = "") {
+    const words = String(fullName || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/gi, "d")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const initials = words.slice(-2).map(w => w.charAt(0).toUpperCase()).join("").replace(/[^A-Z0-9]/g, "") || "HS";
     const rand = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6).padEnd(6, "X");
-    return `DD-${clean}-${rand}`;
+    return `DD-${initials}-${rand}`;
   }
 
   function sanitizeUsername(raw) {
@@ -143,7 +150,7 @@
 
   function getStudentsForClass(classId) {
     const map = (state.db.students && state.db.students[classId]) || {};
-    return Object.values(map).sort((a, b) => String(a.studentCode).localeCompare(String(b.studentCode)));
+    return Object.values(map).sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || ""), "vi"));
   }
 
   function getSessionsForClass(classId) {
@@ -183,33 +190,6 @@
 
   function normalizeName(name) {
     return String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
-  }
-
-  function generateStudentCode(classId, fullName = "", extraUsedCodes = null) {
-    const existingCodes = new Set(
-      getStudentsForClass(classId).map(s => String(s.studentCode || "").toUpperCase())
-    );
-    if (extraUsedCodes) {
-      extraUsedCodes.forEach(c => existingCodes.add(c));
-    }
-    const words = String(fullName || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/gi, "d")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    const initials = words.slice(-2).map(w => w.charAt(0).toUpperCase()).join("") || "HS";
-    let seq = getStudentsForClass(classId).length + 1;
-    let candidate = `HS${initials}${String(seq).padStart(3, "0")}`;
-    while (existingCodes.has(candidate)) {
-      seq++;
-      candidate = `HS${initials}${String(seq).padStart(3, "0")}`;
-    }
-    if (extraUsedCodes) {
-      extraUsedCodes.add(candidate);
-    }
-    return candidate;
   }
 
   // =========================================================
@@ -685,25 +665,24 @@
       createdAt: Date.now()
     };
     const sampleNames = [
-      ["HS2026001", "Nguyễn Minh Anh", "10A1", "0901234501"],
-      ["HS2026002", "Trần Quốc Bảo", "10A1", "0901234502"],
-      ["HS2026003", "Lê Hoàng Châu", "10A1", "0901234503"],
-      ["HS2026004", "Phạm Gia Huy", "10A2", "0901234504"],
-      ["HS2026005", "Võ Thảo Linh", "10A2", "0901234505"],
-      ["HS2026006", "Đặng Đức Nam", "10A2", "0901234506"]
+      ["Nguyễn Minh Anh", "10A1", "0901234501"],
+      ["Trần Quốc Bảo", "10A1", "0901234502"],
+      ["Lê Hoàng Châu", "10A1", "0901234503"],
+      ["Phạm Gia Huy", "10A2", "0901234504"],
+      ["Võ Thảo Linh", "10A2", "0901234505"],
+      ["Đặng Đức Nam", "10A2", "0901234506"]
     ];
     const studentsMap = {};
     const studentIds = [];
-    sampleNames.forEach(([code, fullName, sClass, phone]) => {
+    sampleNames.forEach(([fullName, sClass, phone]) => {
       const sid = uid("stu");
       studentIds.push(sid);
       studentsMap[sid] = {
         id: sid,
-        studentCode: code,
         fullName,
         studentClass: sClass,
         phone,
-        qrToken: generateQrToken(code),
+        qrToken: generateQrToken(fullName),
         qrIssuedAt: Date.now()
       };
     });
@@ -769,8 +748,8 @@
     const q = state.studentSearch.trim().toLowerCase();
     const filtered = q
       ? allStudents.filter(s =>
-          String(s.studentCode).toLowerCase().includes(q) ||
           String(s.fullName).toLowerCase().includes(q) ||
+          String(s.studentClass || "").toLowerCase().includes(q) ||
           String(s.qrToken).toLowerCase().includes(q)
         )
       : allStudents;
@@ -818,12 +797,12 @@
               <h2 class="card-title">Danh sách học sinh</h2>
               <span class="pill pill-green">${allStudents.length}</span>
             </div>
-            <span style="font-size:12.5px;color:var(--on-surface-muted);">Mã học sinh &amp; mã QR là cố định trong lớp</span>
+            <span style="font-size:12.5px;color:var(--on-surface-muted);">Mã QR là cố định cho từng học sinh</span>
           </div>
 
           <div class="search-row">
             <div class="search-box">
-              <input class="input-control" id="studentSearchInput" type="search" value="${esc(state.studentSearch)}" placeholder="Tìm theo mã học sinh, họ tên hoặc mã QR..." />
+              <input class="input-control" id="studentSearchInput" type="search" value="${esc(state.studentSearch)}" placeholder="Tìm theo họ tên, lớp/tổ hoặc mã QR..." />
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               ${(() => {
@@ -844,7 +823,6 @@
                 <tr>
                   ${isLoggedIn() ? `<th style="width:40px;text-align:center;"><input id="chkAllStudents" type="checkbox" ${filtered.length && filtered.every(s => state.selectedStudents[s.id]) ? "checked" : ""} title="Chọn tất cả" /></th>` : ""}
                   <th>STT</th>
-                  <th>MÃ HỌC SINH</th>
                   <th>HỌ VÀ TÊN</th>
                   <th>LỚP / TỔ</th>
                   <th>ĐIỆN THOẠI</th>
@@ -857,7 +835,6 @@
                   <tr>
                     ${isLoggedIn() ? `<td style="text-align:center;"><input class="chk-student" data-sid="${esc(s.id)}" type="checkbox" ${state.selectedStudents[s.id] ? "checked" : ""} /></td>` : ""}
                     <td>${idx + 1}</td>
-                    <td class="mono"><strong>${esc(s.studentCode)}</strong></td>
                     <td><strong>${esc(s.fullName)}</strong></td>
                     <td>${esc(s.studentClass || "—")}</td>
                     <td>${esc(s.phone || "—")}</td>
@@ -878,7 +855,7 @@
                   </tr>
                 `).join("") : `
                   <tr>
-                    <td colspan="${isLoggedIn() ? 8 : 6}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${isLoggedIn() ? 7 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có học sinh nào phù hợp.
                     </td>
                   </tr>
@@ -920,8 +897,8 @@
         const list = getStudentsForClass(cls.id);
         const filteredList = q
           ? list.filter(s =>
-              String(s.studentCode).toLowerCase().includes(q) ||
               String(s.fullName).toLowerCase().includes(q) ||
+              String(s.studentClass || "").toLowerCase().includes(q) ||
               String(s.qrToken).toLowerCase().includes(q)
             )
           : list;
@@ -1068,7 +1045,7 @@
         const s = state.db.students[cls.id]?.[btn.dataset.sid];
         if (!s) return;
         if (!confirm(`Cấp lại mã QR mới cho học sinh "${s.fullName}"? Mã QR cũ sẽ không còn hiệu lực.`)) return;
-        const updated = { ...s, qrToken: generateQrToken(s.studentCode), qrIssuedAt: Date.now() };
+        const updated = { ...s, qrToken: generateQrToken(s.fullName), qrIssuedAt: Date.now() };
         try {
           await DB.saveStudent(cls.id, s.id, updated);
           state.db.students[cls.id][s.id] = updated;
@@ -1085,7 +1062,7 @@
       btn.onclick = async () => {
         const s = state.db.students[cls.id]?.[btn.dataset.sid];
         if (!s) return;
-        if (!confirm(`Xóa học sinh "${s.fullName}" (${s.studentCode})?`)) return;
+        if (!confirm(`Xóa học sinh "${s.fullName}"?`)) return;
         try {
           await DB.deleteStudent(cls.id, s.id);
           delete state.db.students[cls.id][s.id];
@@ -1107,23 +1084,19 @@
       </div>
       <div id="stuFormErr" class="form-error" style="display:none;"></div>
       <form id="studentForm">
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label class="form-label" for="stuCode">Mã học sinh</label>
-            <input class="input-control" id="stuCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Để trống sẽ tự động tạo mã" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="stuClass">Lớp / Tổ</label>
-            <input class="input-control" id="stuClass" type="text" value="${esc(existing?.studentClass || "")}" placeholder="Ví dụ: 10A1" />
-          </div>
-        </div>
         <div class="form-group">
           <label class="form-label" for="stuName">Họ và tên *</label>
           <input class="input-control" id="stuName" type="text" value="${esc(existing?.fullName || "")}" placeholder="Nguyễn Văn A" required />
         </div>
-        <div class="form-group">
-          <label class="form-label" for="stuPhone">Số điện thoại</label>
-          <input class="input-control" id="stuPhone" type="text" value="${esc(existing?.phone || "")}" placeholder="09xxxxxxxx" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="stuClass">Lớp / Tổ</label>
+            <input class="input-control" id="stuClass" type="text" value="${esc(existing?.studentClass || "")}" placeholder="Ví dụ: 10A1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="stuPhone">Số điện thoại</label>
+            <input class="input-control" id="stuPhone" type="text" value="${esc(existing?.phone || "")}" placeholder="09xxxxxxxx" />
+          </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
@@ -1149,26 +1122,12 @@
         return;
       }
 
-      let studentCode = document.getElementById("stuCode").value.trim();
-      if (!studentCode) {
-        studentCode = generateStudentCode(classId, fullName);
-      } else {
-        const dupCode = classStudents.find(
-          s => s.id !== id && String(s.studentCode || "").trim().toUpperCase() === studentCode.toUpperCase()
-        );
-        if (dupCode) {
-          errEl.textContent = `Mã học sinh "${studentCode}" đã được dùng cho "${dupCode.fullName}". Vui lòng chọn mã khác hoặc để trống để tự động tạo.`;
-          errEl.style.display = "block";
-          return;
-        }
-      }
       const payload = {
         id,
-        studentCode,
         fullName,
         studentClass: document.getElementById("stuClass").value.trim(),
         phone: document.getElementById("stuPhone").value.trim(),
-        qrToken: existing?.qrToken || generateQrToken(studentCode),
+        qrToken: existing?.qrToken || generateQrToken(fullName),
         qrIssuedAt: existing?.qrIssuedAt || Date.now()
       };
       try {
@@ -1192,7 +1151,7 @@
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <p style="font-size:13px;color:var(--on-surface-muted);margin-top:0;">
-        Mỗi dòng gồm: <code>Họ và tên, Lớp/Tổ, Điện thoại</code> (cách nhau bởi dấu phẩy hoặc Tab; Lớp/Tổ và Điện thoại có thể bỏ trống). Hệ thống tự động tạo <strong>Mã HS</strong> và <strong>mã QR cố định</strong> cho từng em.
+        Mỗi dòng gồm: <code>Họ và tên, Lớp/Tổ, Điện thoại</code> (cách nhau bởi dấu phẩy hoặc Tab; Lớp/Tổ và Điện thoại có thể bỏ trống). Hệ thống tự động tạo <strong>mã QR cố định</strong> cho từng em.
       </p>
       <div class="form-group">
         <textarea class="input-control" id="csvTextarea" rows="7" style="height:auto;padding:10px;" placeholder="Nguyễn Văn A, 10A1, 0901234567&#10;Trần Thị B, 10A1&#10;Lê Văn C"></textarea>
@@ -1296,7 +1255,6 @@
     const commitRows = async (keepDuplicates) => {
       const seenCommit = new Set(existingNames);
       const map = {};
-      const usedCodes = new Set();
       let count = 0;
       let skipped = 0;
 
@@ -1307,15 +1265,13 @@
           return;
         }
         seenCommit.add(norm);
-        const studentCode = generateStudentCode(classId, item.fullName, usedCodes);
         const id = uid("stu");
         map[id] = {
           id,
-          studentCode,
           fullName: item.fullName,
           studentClass: item.studentClass || "",
           phone: item.phone || "",
-          qrToken: generateQrToken(studentCode),
+          qrToken: generateQrToken(item.fullName),
           qrIssuedAt: Date.now()
         };
         count++;
@@ -1355,7 +1311,7 @@
         ${duplicateNames.map(n => `<div>• <strong>${esc(n)}</strong></div>`).join("")}
       </div>
       <p style="font-size:13px;color:var(--on-surface-muted);margin:0;">
-        Bạn muốn <strong>chỉ lấy 1</strong> (bỏ qua các bản trùng) hay <strong>lấy cả 2</strong> (vẫn tạo Mã HS riêng biệt cho từng em)?
+        Bạn muốn <strong>chỉ lấy 1</strong> (bỏ qua các bản trùng) hay <strong>lấy cả 2</strong> (vẫn tạo mã QR cố định riêng biệt cho từng em)?
       </p>
       <div class="modal-footer" style="flex-wrap:wrap;">
         <button class="btn btn-outline" id="btnCancelDupModal" type="button">Hủy</button>
@@ -1384,7 +1340,7 @@
       <div class="qr-card-preview">
         <div style="font-size:12px;font-weight:700;color:#5C655F;text-transform:uppercase;">${esc(cls.name)}</div>
         <h3 style="margin:4px 0 2px;font-size:19px;">${esc(student.fullName)}</h3>
-        <div class="mono" style="font-size:13px;color:#5C655F;">Mã HS: ${esc(student.studentCode)} ${student.studentClass ? "· " + esc(student.studentClass) : ""}</div>
+        ${student.studentClass ? `<div style="font-size:13px;color:#5C655F;">${esc(student.studentClass)}</div>` : ""}
         <div class="qr-box" id="singleQrBox"></div>
         <div class="mono" style="font-size:12.5px;font-weight:700;color:#1B4D3E;">${esc(student.qrToken)}</div>
         <div style="font-size:11.5px;color:#5C655F;margin-top:6px;">Xuất trình mã QR này cho Phụ trách / Admin quét khi điểm danh</div>
@@ -1416,7 +1372,7 @@
       if (!src) return;
       const a = document.createElement("a");
       a.href = src;
-      a.download = `QR_${student.studentCode}_${student.fullName}.png`;
+      a.download = `QR_${student.fullName}.png`;
       a.click();
     };
 
@@ -1482,7 +1438,7 @@
 
     ctx.fillStyle = "#55605A";
     ctx.font = "15px 'Be Vietnam Pro', sans-serif";
-    ctx.fillText(`${stu.studentCode}${stu.studentClass ? " · " + stu.studentClass : ""}`, w / 2, 94);
+    ctx.fillText(stu.studentClass ? String(stu.studentClass) : "", w / 2, 94);
 
     if (qrImg) {
       ctx.drawImage(qrImg, (w - 230) / 2, 112, 230, 230);
@@ -1582,7 +1538,7 @@
       card.innerHTML = `
         <div style="font-size:11px;color:#555;font-weight:700;">${esc(cls.code)}</div>
         <div style="font-size:14px;font-weight:700;margin:2px 0;">${esc(stu.fullName)}</div>
-        <div style="font-size:11px;color:#555;margin-bottom:8px;">${esc(stu.studentCode)} ${stu.studentClass ? "· " + esc(stu.studentClass) : ""}</div>
+        ${stu.studentClass ? `<div style="font-size:11px;color:#555;margin-bottom:8px;">${esc(stu.studentClass)}</div>` : `<div style="margin-bottom:8px;"></div>`}
         <div class="print-qr-target" style="display:flex;justify-content:center;margin:6px 0;"></div>
         <div style="font-size:11px;font-family:monospace;font-weight:700;">${esc(stu.qrToken)}</div>
       `;
@@ -1731,10 +1687,10 @@
               <div class="manual-checkin-box">
                 <h3 class="manual-checkin-title">Tìm &amp; Điểm danh thủ công</h3>
                 <p class="manual-checkin-sub">
-                  Nhập <strong>Tên học sinh</strong>, <strong>Mã học sinh</strong> hoặc <strong>Mã QR</strong> để lọc danh sách bên dưới và bấm trạng thái cho <strong>${esc(activeSession.title)}</strong>.
+                  Nhập <strong>Tên học sinh</strong> hoặc <strong>Mã QR</strong> để lọc danh sách bên dưới và bấm trạng thái cho <strong>${esc(activeSession.title)}</strong>.
                 </p>
                 <form class="manual-input-row" id="manualCheckinForm">
-                  <input class="input-control" id="manualCodeInput" type="search" value="${esc(state.manualSearch)}" placeholder="Tìm theo tên học sinh, mã HS hoặc mã QR..." ${activeSession.status !== "open" ? "disabled" : ""} />
+                  <input class="input-control" id="manualCodeInput" type="search" value="${esc(state.manualSearch)}" placeholder="Tìm theo tên học sinh hoặc mã QR..." ${activeSession.status !== "open" ? "disabled" : ""} />
                   <button class="btn btn-primary" type="submit" ${activeSession.status !== "open" ? "disabled" : ""}>Xác nhận có mặt</button>
                 </form>
               </div>
@@ -1759,7 +1715,6 @@
     const shownStudents = mq
       ? students.filter(s =>
           String(s.fullName).toLowerCase().includes(mq) ||
-          String(s.studentCode).toLowerCase().includes(mq) ||
           String(s.qrToken).toLowerCase().includes(mq)
         )
       : students;
@@ -1771,7 +1726,6 @@
         <table class="data-table">
           <thead>
             <tr>
-              <th>MÃ HS</th>
               <th class="col-student-name">HỌC SINH</th>
               <th>NGƯỜI ĐIỂM DANH</th>
               <th>TRẠNG THÁI</th>
@@ -1794,7 +1748,6 @@
                       : `<span class="pill pill-muted">Chưa quét</span>`;
               return `
                 <tr>
-                  <td class="mono">${esc(stu.studentCode)}</td>
                   <td class="col-student-name"><strong>${esc(stu.fullName)}</strong></td>
                   <td>${rec?.scannedByName ? esc(rec.scannedByName) : "—"}</td>
                   <td>${badge}</td>
@@ -1812,7 +1765,7 @@
                 </tr>
               `;
             }).join("") : `
-              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Không tìm thấy học sinh phù hợp.</td></tr>
+              <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Không tìm thấy học sinh phù hợp.</td></tr>
             `}
           </tbody>
         </table>
@@ -1996,7 +1949,7 @@
         if (!val) return;
         const students = getStudentsForClass(cls.id);
         const exact = students.find(
-          s => s.qrToken.toLowerCase() === val.toLowerCase() || s.studentCode.toLowerCase() === val.toLowerCase()
+          s => s.qrToken.toLowerCase() === val.toLowerCase()
         );
         const byName = students.filter(s => s.fullName.toLowerCase().includes(val.toLowerCase()));
         const targetStu = exact || (byName.length === 1 ? byName[0] : null);
@@ -2143,7 +2096,7 @@
 
     const students = getStudentsForClass(cls.id);
     const match = students.find(
-      s => s.qrToken.toLowerCase() === token.toLowerCase() || s.studentCode.toLowerCase() === token.toLowerCase()
+      s => s.qrToken.toLowerCase() === token.toLowerCase()
     );
 
     if (!match) {
@@ -2185,7 +2138,7 @@
         : status === "absent_excused" || status === "late"
           ? "warning"
           : "success";
-      showToast(`✓ ${stu.fullName} (${stu.studentCode}): ${label}`, toastType);
+      showToast(`✓ ${stu.fullName}: ${label}`, toastType);
       const clsObj = state.db.classes[classId];
       const sesObj = state.db.sessions[classId]?.[sessionId];
       if (clsObj && sesObj && document.getElementById("sessionAttendanceBlock")) {
@@ -2275,7 +2228,6 @@
     const q = state.reportSearch.trim().toLowerCase();
     const students = q
       ? allStudents.filter(s =>
-          String(s.studentCode).toLowerCase().includes(q) ||
           String(s.fullName).toLowerCase().includes(q)
         )
       : allStudents;
@@ -2301,7 +2253,7 @@
         <section class="card">
           <div class="search-row">
             <div class="search-box">
-              <input class="input-control" id="reportSearchInput" type="search" value="${esc(state.reportSearch)}" placeholder="Tìm học sinh theo mã HS hoặc họ tên..." />
+              <input class="input-control" id="reportSearchInput" type="search" value="${esc(state.reportSearch)}" placeholder="Tìm học sinh theo họ tên..." />
             </div>
             <span style="font-size:13px;color:var(--on-surface-muted);">${students.length}/${allStudents.length} học sinh · ${sessions.length} buổi</span>
           </div>
@@ -2311,7 +2263,6 @@
               <thead>
                 <tr>
                   <th rowspan="2">STT</th>
-                  <th rowspan="2">MÃ HS</th>
                   <th rowspan="2">HỌ VÀ TÊN</th>
                   ${sessions.map(ses => `
                     <th rowspan="2" style="text-align:center;">
@@ -2362,7 +2313,6 @@
                   return `
                     <tr>
                       <td>${idx + 1}</td>
-                      <td class="mono"><strong>${esc(stu.studentCode)}</strong></td>
                       <td><strong>${esc(stu.fullName)}</strong></td>
                       ${sessionCells}
                       <td style="text-align:center;font-weight:700;color:var(--emerald);">${presentCount}</td>
@@ -2382,7 +2332,7 @@
                   `;
                 }).join("") : `
                   <tr>
-                    <td colspan="${9 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                    <td colspan="${8 + sessions.length}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
                       Chưa có dữ liệu học sinh cho lớp này.
                     </td>
                   </tr>
@@ -2468,7 +2418,6 @@
     const sessions = getSessionsForClass(cls.id);
     const header = [
       "STT",
-      "Mã HS",
       "Họ và tên",
       ...sessions.map(s => `${s.title} (${formatDateVN(s.date)})`),
       "Có mặt",
@@ -2503,7 +2452,7 @@
         }
         return "Chưa chốt";
       });
-      return [idx + 1, stu.studentCode, stu.fullName, ...cols, presentCount, lateCount, excusedCount, unexcusedCount, presentCount, stu.note || ""];
+      return [idx + 1, stu.fullName, ...cols, presentCount, lateCount, excusedCount, unexcusedCount, presentCount, stu.note || ""];
     });
     const ws = window.XLSX.utils.aoa_to_sheet([header, ...rows]);
     const wb = window.XLSX.utils.book_new();
