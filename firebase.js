@@ -51,7 +51,14 @@
     }
     const res = await fetch(url, opts);
     if (!res.ok) {
-      throw new Error(`Firebase HTTP ${res.status}`);
+      let detail = "";
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.error) detail = ` (${errJson.error})`;
+      } catch {
+        // ignore parse errors
+      }
+      throw new Error(`Firebase HTTP ${res.status}${detail}`);
     }
     if (method === "DELETE") return null;
     return await res.json();

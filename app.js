@@ -690,6 +690,7 @@
       studentIds.push(sid);
       studentsMap[sid] = {
         id: sid,
+        studentCode: sid,
         fullName,
         studentClass: sClass,
         phone,
@@ -972,9 +973,13 @@
     if (btnDropToggle && dropMenu) {
       btnDropToggle.onclick = (e) => {
         e.stopPropagation();
-        dropMenu.classList.toggle("open");
+        document.getElementById("qrClassMenu")?.classList.remove("open");
+        const willOpen = !dropMenu.classList.contains("open");
+        dropMenu.classList.toggle("open", willOpen);
+        if (willOpen) {
+          document.addEventListener("click", () => dropMenu.classList.remove("open"), { once: true });
+        }
       };
-      document.addEventListener("click", () => dropMenu.classList.remove("open"), { once: true });
     }
 
     const btnTemplate = document.getElementById("btnDownloadTemplate");
@@ -1008,9 +1013,13 @@
     if (btnQrToggle && qrMenu) {
       btnQrToggle.onclick = (e) => {
         e.stopPropagation();
-        qrMenu.classList.toggle("open");
+        document.getElementById("importExportMenu")?.classList.remove("open");
+        const willOpen = !qrMenu.classList.contains("open");
+        qrMenu.classList.toggle("open", willOpen);
+        if (willOpen) {
+          document.addEventListener("click", () => qrMenu.classList.remove("open"), { once: true });
+        }
       };
-      document.addEventListener("click", () => qrMenu.classList.remove("open"), { once: true });
     }
 
     const btnQrPdf = document.getElementById("btnDownloadQrPdf");
@@ -1077,6 +1086,7 @@
         try {
           await DB.deleteStudent(cls.id, s.id);
           delete state.db.students[cls.id][s.id];
+          delete state.selectedStudents[s.id];
           DB.writeCache(state.db);
           showToast("Đã xóa học sinh.", "success");
           render();
@@ -1135,6 +1145,7 @@
 
       const payload = {
         id,
+        studentCode: existing?.studentCode || id,
         fullName,
         studentClass: document.getElementById("stuClass").value.trim(),
         phone: document.getElementById("stuPhone").value.trim(),
@@ -1279,6 +1290,7 @@
         const id = uid("stu");
         map[id] = {
           id,
+          studentCode: id,
           fullName: item.fullName,
           studentClass: item.studentClass || "",
           phone: item.phone || "",
@@ -1960,7 +1972,7 @@
         if (!val) return;
         const students = getStudentsForClass(cls.id);
         const exact = students.find(
-          s => s.qrToken.toLowerCase() === val.toLowerCase()
+          s => String(s.qrToken || "").toLowerCase() === val.toLowerCase()
         );
         const byName = students.filter(s => s.fullName.toLowerCase().includes(val.toLowerCase()));
         const targetStu = exact || (byName.length === 1 ? byName[0] : null);
@@ -2107,7 +2119,7 @@
 
     const students = getStudentsForClass(cls.id);
     const match = students.find(
-      s => s.qrToken.toLowerCase() === token.toLowerCase()
+      s => String(s.qrToken || "").toLowerCase() === token.toLowerCase()
     );
 
     if (!match) {
@@ -2879,12 +2891,13 @@
     render();
     syncFromFirebase(true);
 
-    // Live polling every 6 seconds when no modal is open, camera is idle, and user is not typing
+    // Live polling every 6 seconds when no modal/dropdown is open, camera is idle, and user is not typing
     pollTimer = setInterval(() => {
       const modalOpen = document.getElementById("modalRoot").innerHTML.trim() !== "";
+      const dropdownOpen = Boolean(document.querySelector(".dropdown-menu.open"));
       const activeTag = document.activeElement && document.activeElement.tagName;
       const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
-      if (!modalOpen && !isTyping && !state.scannerActive && document.visibilityState === "visible") {
+      if (!modalOpen && !dropdownOpen && !isTyping && !state.scannerActive && document.visibilityState === "visible") {
         syncFromFirebase(true);
       }
     }, 6000);
