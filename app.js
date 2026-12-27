@@ -1994,6 +1994,9 @@
       showToast("Thư viện quét QR chưa tải xong, vui lòng thử lại.", "warning");
       return;
     }
+    const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
     state.scannerActive = true;
     state.cameraZoom = 2;
     state.cameraZoomMin = 1;
@@ -2001,50 +2004,90 @@
     state.cameraZoomStep = 0.2;
     state.cameraHardwareZoom = false;
     render();
+
+    const onDecoded = (decodedText) => {
+      processScannedToken(cls, activeSession, decodedText, "qr");
+    };
+
     try {
-      html5QrInstance = new window.Html5Qrcode("qrReaderBox", {
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-      });
-      let cameraSource = { facingMode: state.cameraFacing };
-      try {
-        const cams = await window.Html5Qrcode.getCameras();
-        if (cams && cams.length) {
-          if (state.cameraFacing === "environment") {
-            const backCams = cams.filter(c => /back|rear|environment|sau/i.test(c.label));
-            const main1x = backCams.find(c => !/wide|ultra|macro|tele|depth|0\.5|2x|3x|5x|dual|triple/i.test(c.label));
-            const cam0 = backCams.find(c => /camera2 0|back camera$/i.test(c.label));
-            const picked = cam0 || main1x || backCams[0];
-            if (picked) {
-              cameraSource = picked.id;
-            }
-          } else {
-            const frontCam = cams.find(c => /front|user|selfie|trước/i.test(c.label));
-            if (frontCam) cameraSource = frontCam.id;
-          }
-        }
-      } catch {
-        // fallback to facingMode
+      const qrOpts = isIOS
+        ? { verbose: false }
+        : { experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false };
+      if (window.Html5QrcodeSupportedFormats) {
+        qrOpts.formatsToSupport = [window.Html5QrcodeSupportedFormats.QR_CODE];
       }
-      await html5QrInstance.start(
-        cameraSource,
-        {
-          fps: 12,
-          videoConstraints: {
-            facingMode: state.cameraFacing,
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
+      html5QrInstance = new window.Html5Qrcode("qrReaderBox", qrOpts);
+
+      let cameraSource = { facingMode: state.cameraFacing };
+      let useDeviceId = false;
+
+      if (!isIOS) {
+        try {
+          const cams = await window.Html5Qrcode.getCameras();
+          if (cams && cams.length) {
+            if (state.cameraFacing === "environment") {
+              const backCams = cams.filter(c => /back|rear|environment|sau/i.test(c.label));
+              const main1x = backCams.find(c => !/wide|ultra|macro|tele|depth|0\.5|2x|3x|5x|dual|triple/i.test(c.label));
+              const cam0 = backCams.find(c => /camera2 0|back camera$/i.test(c.label));
+              const picked = cam0 || main1x || backCams[0];
+              if (picked) {
+                cameraSource = picked.id;
+                useDeviceId = true;
+              }
+            } else {
+              const frontCam = cams.find(c => /front|user|selfie|trước/i.test(c.label));
+              if (frontCam) {
+                cameraSource = frontCam.id;
+                useDeviceId = true;
+              }
+            }
           }
-        },
-        (decodedText) => {
-          processScannedToken(cls, activeSession, decodedText, "qr");
-        },
-        () => {}
-      );
-      setTimeout(detectCameraZoomCapabilities, 400);
+        } catch {
+          // fallback to facingMode
+        }
+      }
+
+      const scanConfig = {
+        fps: isIOS ? 10 : 12,
+        disableFlip: false
+      };
+      if (isIOS) {
+        scanConfig.qrbox = (vw, vh) => {
+          const side = Math.max(180, Math.floor(Math.min(vw, vh) * 0.72));
+          return { width: side, height: side };
+        };
+      } else if (!useDeviceId) {
+        scanConfig.videoConstraints = {
+          facingMode: state.cameraFacing,
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        };
+      }
+
+      try {
+        await html5QrInstance.start(cameraSource, scanConfig, onDecoded, () => {});
+      } catch (firstErr) {
+        // Fallback retry with minimal facingMode constraints (especially for iOS/older WebKit)
+        await html5QrInstance.start(
+          { facingMode: state.cameraFacing },
+          { fps: 10 },
+          onDecoded,
+          () => {}
+        );
+      }
+
+      const video = document.querySelector("#qrReaderBox video");
+      if (video) {
+        video.setAttribute("playsinline", "true");
+        video.setAttribute("webkit-playsinline", "true");
+        video.muted = true;
+      }
+
+      setTimeout(detectCameraZoomCapabilities, 450);
     } catch (err) {
       state.scannerActive = false;
       html5QrInstance = null;
-      showToast("Không mở được camera (hãy cấp quyền camera hoặc dùng HTTPS).", "error");
+      showToast("Không mở được camera (hãy cấp quyền camera trong Cài đặt Safari/trình duyệt và dùng HTTPS).", "error");
       render();
     }
   }
